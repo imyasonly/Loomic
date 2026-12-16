@@ -59,18 +59,17 @@ export default function PricingPage() {
         {hasActiveSubscription && (
           <div className="mx-auto mb-6 flex max-w-md items-center justify-center gap-3 rounded-lg border bg-card px-4 py-3 text-sm">
             <span className="text-muted-foreground">
-              You are on the{" "}
+              当前方案：{" "}
               <span className="font-medium text-foreground capitalize">
                 {subscription.plan}
-              </span>{" "}
-              plan.
+              </span>
             </span>
             <Link
               href="/settings?tab=billing"
               className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
             >
               <Settings className="h-3.5 w-3.5" />
-              Manage
+              管理
             </Link>
           </div>
         )}

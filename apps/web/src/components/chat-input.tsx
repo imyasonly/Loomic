@@ -235,7 +235,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 type="button"
                 onClick={() => onRemoveMention(mention)}
                 className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-muted/80"
-                title="Remove mention"
+                title="移除引用"
               >
                 <span className="text-muted-foreground">@</span>
                 <span className="max-w-[180px] truncate">
@@ -261,7 +261,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder='Start with an idea, or type "@" to mention'
+          placeholder='输入想法开始创作，或输入 "@" 引用内容'
           aria-label="输入消息"
           rows={1}
           style={{ scrollbarWidth: "none" }}
@@ -283,7 +283,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  title="Attach images"
+                  title="上传图片"
                 >
                   <svg
                     className="h-[14px] w-[14px]"
@@ -303,7 +303,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 ref={modelBtnRef}
                 type="button"
                 onClick={() => setModelPopoverOpen((prev) => !prev)}
-                title="Image model"
+                title="生图/视频模型"
                 className={`flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] transition-colors ${
                   preference.mode === "manual" || videoPreference.mode === "manual"
                     ? "border-accent bg-accent/20 text-accent-foreground"

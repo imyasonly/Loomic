@@ -52,12 +52,12 @@ const TABS: SkillsTab[] = ["installed", "marketplace", "import"];
 // ---------------------------------------------------------------------------
 
 const CATEGORIES: Array<{ value: SkillCategory; label: string }> = [
-  { value: "design", label: "Design" },
-  { value: "generation", label: "Generation" },
-  { value: "code", label: "Code" },
-  { value: "data", label: "Data" },
-  { value: "writing", label: "Writing" },
-  { value: "custom", label: "Custom" },
+  { value: "design", label: "设计" },
+  { value: "generation", label: "生成" },
+  { value: "code", label: "代码" },
+  { value: "data", label: "数据" },
+  { value: "writing", label: "写作" },
+  { value: "custom", label: "自定义" },
 ];
 
 // ---------------------------------------------------------------------------

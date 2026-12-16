@@ -155,8 +155,8 @@ export function CreditHeaderButton() {
                   {limits && (
                     <span className="text-xs text-muted-foreground">
                       {isFree
-                        ? `${limits.dailyCredits}/day`
-                        : `${limits.monthlyCredits.toLocaleString()}/mo`}
+                        ? `${limits.dailyCredits}/天`
+                        : `${limits.monthlyCredits.toLocaleString()}/月`}
                     </span>
                   )}
                 </div>
@@ -167,7 +167,7 @@ export function CreditHeaderButton() {
                   <span className="text-2xl font-semibold tabular-nums text-foreground">
                     {balance.toLocaleString()}
                   </span>
-                  <span className="text-xs text-muted-foreground">credits</span>
+                  <span className="text-xs text-muted-foreground">积分</span>
                 </div>
 
                 <div className="mb-3 h-px bg-border" />
@@ -193,7 +193,7 @@ export function CreditHeaderButton() {
                     ) : (
                       <Gift className="h-4 w-4" />
                     )}
-                    {claiming ? "Claiming..." : "Claim Daily Credits"}
+                    {claiming ? "领取中..." : "领取每日积分"}
                   </button>
                 )}
 
@@ -201,7 +201,7 @@ export function CreditHeaderButton() {
                 {isFree && dailyClaimed && (
                   <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
                     <Zap className="h-3.5 w-3.5 text-muted-foreground" />
-                    Daily credits claimed
+                    今日积分已领取
                   </div>
                 )}
 
@@ -211,7 +211,7 @@ export function CreditHeaderButton() {
                   onClick={() => setOpen(false)}
                   className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
                 >
-                  <span>Usage Details</span>
+                  <span>用量明细</span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </Link>
               </motion.div>

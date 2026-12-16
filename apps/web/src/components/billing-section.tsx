@@ -28,7 +28,7 @@ export function BillingSection() {
       setCancelConfirmOpen(false);
     } catch (err) {
       setCancelError(
-        err instanceof Error ? err.message : "Failed to cancel subscription",
+        err instanceof Error ? err.message : "取消订阅失败",
       );
     } finally {
       setCancelling(false);
@@ -39,7 +39,7 @@ export function BillingSection() {
     return (
       <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
-        Loading billing info...
+        正在加载账单信息...
       </div>
     );
   }
@@ -47,7 +47,7 @@ export function BillingSection() {
   if (error) {
     return (
       <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
-        Failed to load subscription info. Please try again later.
+        加载订阅信息失败，请稍后重试。
       </div>
     );
   }
@@ -59,9 +59,9 @@ export function BillingSection() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-base font-semibold">Billing</h2>
+        <h2 className="text-base font-semibold">账单</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage your subscription and billing details.
+          管理你的订阅方案与账单详情。
         </p>
       </div>
 
@@ -69,22 +69,22 @@ export function BillingSection() {
       <div className="rounded-lg border p-5">
         <div className="flex items-center gap-2 mb-1">
           <Crown className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm font-medium">Current Plan</span>
+          <span className="text-sm font-medium">当前方案</span>
         </div>
         <p className="text-2xl font-bold capitalize">{plan}</p>
 
         {subscription?.billingPeriod && (
           <p className="mt-1 text-sm text-muted-foreground capitalize">
-            {subscription.billingPeriod} billing
+            {subscription.billingPeriod === "yearly" ? "按年计费" : subscription.billingPeriod === "monthly" ? "按月计费" : `${subscription.billingPeriod} 计费`}
           </p>
         )}
 
         {subscription?.currentPeriodEnd && !isFree && (
           <p className="mt-1 text-sm text-muted-foreground">
-            {isCancelled ? "Access until" : "Next billing date"}:{" "}
+            {isCancelled ? "有效期至" : "下次续费日期"}：{" "}
             <span className="font-medium text-foreground">
               {new Date(subscription.currentPeriodEnd).toLocaleDateString(
-                undefined,
+                "zh-CN",
                 { year: "numeric", month: "long", day: "numeric" },
               )}
             </span>
@@ -94,8 +94,7 @@ export function BillingSection() {
         {isCancelled && (
           <div className="mt-3 flex items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            Subscription cancelled. Access continues until the end of the
-            billing period.
+            订阅已取消，当前计费周期结束前仍可正常使用。
           </div>
         )}
       </div>
@@ -105,7 +104,7 @@ export function BillingSection() {
         <Link href="/pricing">
           <Button variant="default" size="lg">
             <CreditCard className="mr-1.5 h-4 w-4" />
-            {isFree ? "Upgrade Plan" : "Change Plan"}
+            {isFree ? "升级方案" : "更改方案"}
           </Button>
         </Link>
 
@@ -117,7 +116,7 @@ export function BillingSection() {
           >
             <Button variant="outline" size="lg">
               <ExternalLink className="mr-1.5 h-4 w-4" />
-              Manage Billing
+              管理账单
             </Button>
           </a>
         )}
@@ -128,7 +127,7 @@ export function BillingSection() {
             size="lg"
             onClick={() => setCancelConfirmOpen(true)}
           >
-            Cancel Subscription
+            取消订阅
           </Button>
         )}
       </div>
@@ -150,11 +149,9 @@ export function BillingSection() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
             >
-              <h3 className="text-lg font-semibold">Cancel Subscription?</h3>
+              <h3 className="text-lg font-semibold">确认取消订阅？</h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                Your subscription will remain active until the end of the
-                current billing period. After that, you will be downgraded to
-                the Free plan.
+                订阅将在当前计费周期结束前继续生效，到期后将自动降级为免费方案。
               </p>
 
               {cancelError && (
@@ -169,7 +166,7 @@ export function BillingSection() {
                   onClick={() => setCancelConfirmOpen(false)}
                   disabled={cancelling}
                 >
-                  Keep Subscription
+                  保留订阅
                 </Button>
                 <Button
                   variant="destructive"
@@ -179,7 +176,7 @@ export function BillingSection() {
                   {cancelling ? (
                     <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
                   ) : null}
-                  Confirm Cancel
+                  确认取消
                 </Button>
               </div>
             </motion.div>

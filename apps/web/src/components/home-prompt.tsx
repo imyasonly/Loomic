@@ -266,7 +266,7 @@ export const HomePrompt = forwardRef<HomePromptHandle, HomePromptProps>(
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  title="Attach"
+                  title="上传图片"
                   className="flex h-10 w-10 items-center justify-center rounded-full border-[0.5px] border-border text-foreground transition-colors hover:bg-muted sm:h-8 sm:w-8"
                 >
                   <svg
@@ -274,7 +274,7 @@ export const HomePrompt = forwardRef<HomePromptHandle, HomePromptProps>(
                     viewBox={toolbarButtons[0].viewBox}
                     fill="currentColor"
                     role="img"
-                    aria-label="Attach"
+                    aria-label="上传图片"
                   >
                     <path d={toolbarButtons[0].path} />
                   </svg>
@@ -284,7 +284,7 @@ export const HomePrompt = forwardRef<HomePromptHandle, HomePromptProps>(
               <button
                 type="button"
                 disabled
-                title="Attach"
+                title="上传图片"
                 className="flex h-10 w-10 cursor-not-allowed items-center justify-center rounded-full border-[0.5px] border-border text-foreground opacity-30 transition-colors sm:h-8 sm:w-8"
               >
                 <svg
@@ -292,7 +292,7 @@ export const HomePrompt = forwardRef<HomePromptHandle, HomePromptProps>(
                   viewBox={toolbarButtons[0].viewBox}
                   fill="currentColor"
                   role="img"
-                  aria-label="Attach"
+                  aria-label="上传图片"
                 >
                   <path d={toolbarButtons[0].path} />
                 </svg>
@@ -311,7 +311,7 @@ export const HomePrompt = forwardRef<HomePromptHandle, HomePromptProps>(
                         ref={agentBtnRef}
                         type="button"
                         onClick={() => setModelPopoverOpen((prev) => !prev)}
-                        title={btn.name}
+                        title="生图/视频模型"
                         className={`flex h-10 w-10 items-center justify-center rounded-full border-[0.5px] transition-colors sm:h-8 sm:w-8 ${
                           preference.mode === "manual"
                             ? "border-accent bg-accent/30 text-accent-foreground"
@@ -323,7 +323,7 @@ export const HomePrompt = forwardRef<HomePromptHandle, HomePromptProps>(
                           viewBox={btn.viewBox}
                           fill="currentColor"
                           role="img"
-                          aria-label={btn.name}
+                          aria-label="生图/视频模型"
                         >
                           <path d={btn.path} />
                         </svg>
@@ -372,7 +372,7 @@ export const HomePrompt = forwardRef<HomePromptHandle, HomePromptProps>(
                 viewBox={submitIcon.viewBox}
                 fill="currentColor"
                 role="img"
-                aria-label="Submit"
+                aria-label="发送"
               >
                 <path d={submitIcon.path} />
               </svg>

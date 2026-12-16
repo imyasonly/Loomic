@@ -126,7 +126,7 @@ export function CreditBalance() {
         ref={btnRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title={`${balance} credits`}
+        title={`${balance} 积分`}
         className="relative flex h-9 w-9 flex-col items-center justify-center gap-0.5 rounded-full transition-colors hover:bg-muted"
       >
         <Sparkles className="h-4 w-4 text-muted-foreground" />
@@ -168,7 +168,7 @@ export function CreditBalance() {
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Available credits
+                  可用积分
                 </p>
               </div>
 
@@ -182,8 +182,8 @@ export function CreditBalance() {
                 {limits && (
                   <span className="text-xs text-muted-foreground">
                     {isFree
-                      ? `${limits.dailyCredits}/day`
-                      : `${limits.monthlyCredits.toLocaleString()}/mo`}
+                      ? `${limits.dailyCredits}/天`
+                      : `${limits.monthlyCredits.toLocaleString()}/月`}
                   </span>
                 )}
               </div>
@@ -212,7 +212,7 @@ export function CreditBalance() {
                   ) : (
                     <Gift className="h-4 w-4" />
                   )}
-                  {claiming ? "Claiming..." : "Claim Daily Credits"}
+                  {claiming ? "领取中..." : "领取每日积分"}
                 </button>
               )}
 
@@ -220,7 +220,7 @@ export function CreditBalance() {
               {isFree && dailyClaimed && (
                 <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground/70">
                   <Zap className="h-3.5 w-3.5 text-muted-foreground" />
-                  Daily credits claimed
+                  今日积分已领取
                 </div>
               )}
 
@@ -233,7 +233,7 @@ export function CreditBalance() {
                 >
                   <span className="flex items-center gap-2">
                     <Zap className="h-4 w-4 text-muted-foreground" />
-                    Upgrade Plan
+                    升级方案
                   </span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </Link>

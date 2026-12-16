@@ -187,7 +187,7 @@ export function BrandKitEditor({
             className="inline-flex items-center gap-2 self-start rounded-xl border border-dashed px-4 py-2.5 text-sm text-muted-foreground opacity-50 cursor-not-allowed"
           >
             <Sparkles className="h-4 w-4" />
-            Extract from URL
+            从网址提取
           </button>
 
           <GuidanceSection
@@ -258,7 +258,7 @@ function MoreMenu({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
-        aria-label="More actions"
+        aria-label="更多操作"
       >
         <Ellipsis className="h-5 w-5" />
       </button>

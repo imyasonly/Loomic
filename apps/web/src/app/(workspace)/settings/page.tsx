@@ -21,10 +21,10 @@ import {
 type SettingsTab = "profile" | "agent" | "billing" | "usage";
 
 const tabs: Array<{ id: SettingsTab; label: string }> = [
-  { id: "profile", label: "Profile" },
-  { id: "agent", label: "Agent" },
-  { id: "billing", label: "Billing" },
-  { id: "usage", label: "Usage" },
+  { id: "profile", label: "个人资料" },
+  { id: "agent", label: "智能体" },
+  { id: "billing", label: "账单" },
+  { id: "usage", label: "用量" },
 ];
 
 export default function SettingsPage() {
@@ -118,7 +118,7 @@ export default function SettingsPage() {
   return (
     <div className="px-4 py-6 sm:px-6 md:p-8">
       <h1 className="mb-4 text-base font-semibold sm:mb-6 sm:text-lg">
-        Settings
+        设置
       </h1>
 
       {/* Tab bar -- scrollable on small screens, 44px min touch target */}

@@ -12,11 +12,11 @@ interface FontPickerDialogProps {
 
 const CATEGORIES = [
   { value: "", label: "全部字体" },
-  { value: "sans-serif", label: "Sans-serif" },
-  { value: "serif", label: "Serif" },
-  { value: "display", label: "Display" },
-  { value: "handwriting", label: "Handwriting" },
-  { value: "monospace", label: "Monospace" },
+  { value: "sans-serif", label: "无衬线体" },
+  { value: "serif", label: "衬线体" },
+  { value: "display", label: "展示字体" },
+  { value: "handwriting", label: "手写体" },
+  { value: "monospace", label: "等宽字体" },
 ];
 
 const PAGE_SIZE = 50;
