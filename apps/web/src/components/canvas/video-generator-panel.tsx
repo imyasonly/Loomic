@@ -143,12 +143,26 @@ export function VideoGeneratorPanel({
     (rate) => rate.resolution === resolution,
   );
   const currentCreditCost = useMemo(() => {
+    if (currentModel) {
+      const rates = currentModel.resolutionRates;
+      const resKey = String(resolution ?? "720p").toLowerCase();
+      const unitRate =
+        (rates && typeof rates[resKey] === "number" ? rates[resKey] : undefined) ??
+        (rates && resKey === "1080p" && typeof rates["2k"] === "number" ? rates["2k"] : undefined) ??
+        (rates && typeof rates["720p"] === "number" ? rates["720p"] : undefined) ??
+        currentModel.creditCost;
+      if (typeof unitRate === "number") {
+        return currentModel.billingMode === "per_second"
+          ? Math.ceil(unitRate * Math.max(1, duration))
+          : Math.ceil(unitRate);
+      }
+    }
     try {
       return getVideoCreditCost(model, duration, resolution as VideoResolution);
     } catch {
       return undefined;
     }
-  }, [duration, model, resolution]);
+  }, [currentModel, duration, model, resolution]);
 
   const handleAspectRatioChange = useCallback(
     (ratio: string) => {
@@ -597,6 +611,7 @@ export function VideoGeneratorPanel({
                       <span className="inline-flex items-center gap-0.5 text-[10px] tabular-nums text-muted-foreground">
                         <Zap className="h-2.5 w-2.5" />
                         {m.creditCost}
+                        {m.billingMode === "per_second" ? "/秒" : "/次"}
                       </span>
                     )}
                     {m.id === model && (

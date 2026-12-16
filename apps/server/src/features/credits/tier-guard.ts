@@ -146,6 +146,29 @@ export function createTierGuard(options: {
         ?.getCachedEnabledCatalog()
         .find((m) => m.id === modelId);
       if (dynamicItem) {
+        const cfg = (dynamicItem.config ?? {}) as {
+          billingMode?: "per_second" | "per_call";
+          resolutionRates?: Record<string, number>;
+        };
+        const rates = cfg.resolutionRates;
+        if (jobType === "video_generation" && rates && typeof rates === "object") {
+          const resKey = String(params?.resolution ?? "720p").toLowerCase();
+          const unitRate =
+            (typeof rates[resKey] === "number" ? rates[resKey] : undefined) ??
+            (resKey === "1080p" && typeof rates["2k"] === "number" ? rates["2k"] : undefined) ??
+            (resKey === "2k" && typeof rates["1080p"] === "number" ? rates["1080p"] : undefined) ??
+            (typeof rates["720p"] === "number" ? rates["720p"] : undefined) ??
+            dynamicItem.creditCost;
+          if (cfg.billingMode === "per_second") {
+            const duration = Math.max(1, Number(params?.duration ?? 5));
+            return Math.ceil(unitRate * duration);
+          }
+          return Math.ceil(unitRate);
+        }
+        if (jobType === "video_generation" && cfg.billingMode === "per_second") {
+          const duration = Math.max(1, Number(params?.duration ?? 5));
+          return Math.ceil(dynamicItem.creditCost * duration);
+        }
         return dynamicItem.creditCost;
       }
       if (jobType === "image_generation") {

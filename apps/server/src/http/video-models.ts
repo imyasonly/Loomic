@@ -61,6 +61,10 @@ export async function registerVideoModelRoutes(
         if (dynamicVideos.length > 0) {
           const annotated = dynamicVideos.map((m) => {
             const reg = registeredMap.get(m.id);
+            const cfg = (m.config ?? {}) as {
+              billingMode?: "per_second" | "per_call";
+              resolutionRates?: Record<string, number>;
+            };
             return {
               id: m.id,
               displayName: m.displayName,
@@ -70,6 +74,8 @@ export async function registerVideoModelRoutes(
               accessible: canPlanAccessMinTier(userPlan, m.minPlan),
               creditCost: m.creditCost,
               minTier: m.minPlan,
+              billingMode: cfg.billingMode ?? "per_call",
+              resolutionRates: cfg.resolutionRates,
               capabilities: reg?.capabilities,
               limits: reg?.limits,
               pricing: reg?.pricing,

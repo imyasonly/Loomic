@@ -453,6 +453,8 @@ export type VideoModelInfo = {
   creditCost?: number;
   accessible?: boolean;
   minTier?: string;
+  billingMode?: "per_second" | "per_call";
+  resolutionRates?: Record<string, number>;
   capabilities?: {
     textToVideo: boolean;
     imageToVideo: boolean;

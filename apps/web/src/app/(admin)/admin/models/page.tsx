@@ -219,6 +219,12 @@ type ModelFormState = {
   apiProtocol: string;
   upstreamModel: string;
   baseUrl: string;
+  // Video per-second / per-resolution billing stored in model_catalog.config
+  billingMode: "per_call" | "per_second";
+  rate480p: string;
+  rate720p: string;
+  rate1080p: string;
+  rate2k: string;
 };
 
 type CredFormState = {
@@ -249,11 +255,17 @@ function emptyModelForm(nextSortOrder: number): ModelFormState {
     apiProtocol: "",
     upstreamModel: "",
     baseUrl: "",
+    billingMode: "per_call",
+    rate480p: "",
+    rate720p: "",
+    rate1080p: "",
+    rate2k: "",
   };
 }
 
 function modelToForm(m: ModelCatalogItem): ModelFormState {
   const cfg = (m.config ?? {}) as Record<string, unknown>;
+  const rates = (cfg.resolutionRates ?? {}) as Record<string, unknown>;
   return {
     isEditing: true,
     id: m.id,
@@ -270,6 +282,11 @@ function modelToForm(m: ModelCatalogItem): ModelFormState {
     apiProtocol: typeof cfg.apiProtocol === "string" ? cfg.apiProtocol : "",
     upstreamModel: typeof cfg.upstreamModel === "string" ? cfg.upstreamModel : "",
     baseUrl: typeof cfg.baseUrl === "string" ? cfg.baseUrl : "",
+    billingMode: cfg.billingMode === "per_second" ? "per_second" : "per_call",
+    rate480p: typeof rates["480p"] === "number" ? String(rates["480p"]) : "",
+    rate720p: typeof rates["720p"] === "number" ? String(rates["720p"]) : "",
+    rate1080p: typeof rates["1080p"] === "number" ? String(rates["1080p"]) : "",
+    rate2k: typeof rates["2k"] === "number" ? String(rates["2k"]) : "",
   };
 }
 
@@ -386,6 +403,21 @@ export default function AdminModelsPage() {
       if (modelForm.apiProtocol) config.apiProtocol = modelForm.apiProtocol;
       if (modelForm.upstreamModel.trim()) config.upstreamModel = modelForm.upstreamModel.trim();
       if (modelForm.baseUrl.trim()) config.baseUrl = modelForm.baseUrl.trim();
+      if (modelForm.capability === "video") {
+        config.billingMode = modelForm.billingMode;
+        const resolutionRates: Record<string, number> = {};
+        const r480 = Number.parseInt(modelForm.rate480p, 10);
+        const r720 = Number.parseInt(modelForm.rate720p, 10);
+        const r1080 = Number.parseInt(modelForm.rate1080p, 10);
+        const r2k = Number.parseInt(modelForm.rate2k, 10);
+        if (Number.isFinite(r480) && r480 > 0) resolutionRates["480p"] = r480;
+        if (Number.isFinite(r720) && r720 > 0) resolutionRates["720p"] = r720;
+        if (Number.isFinite(r1080) && r1080 > 0) resolutionRates["1080p"] = r1080;
+        if (Number.isFinite(r2k) && r2k > 0) resolutionRates["2k"] = r2k;
+        if (Object.keys(resolutionRates).length > 0) {
+          config.resolutionRates = resolutionRates;
+        }
+      }
 
       await saveAdminModel(session.access_token, {
         id: modelForm.id.trim(),
@@ -742,7 +774,21 @@ export default function AdminModelsPage() {
                         <td className="px-4 py-3">
                           <div className="font-mono text-sm font-medium">
                             {m.creditCost} 积分
+                            {m.capability === "video" && cfg.billingMode === "per_second"
+                              ? "/秒"
+                              : "/次"}
                           </div>
+                          {m.capability === "video" &&
+                            cfg.resolutionRates &&
+                            typeof cfg.resolutionRates === "object" && (
+                              <div className="mt-0.5 text-[10px] font-mono text-muted-foreground">
+                                {Object.entries(
+                                  cfg.resolutionRates as Record<string, number>,
+                                )
+                                  .map(([res, cost]) => `${res}:${cost}`)
+                                  .join(" · ")}
+                              </div>
+                            )}
                           <div className="mt-0.5 text-[11px] uppercase text-muted-foreground">
                             最低：{m.minPlan}
                           </div>
@@ -1170,6 +1216,80 @@ export default function AdminModelsPage() {
                 className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
               />
             </label>
+
+            {/* Video per-second / per-resolution pricing */}
+            {modelForm.capability === "video" && (
+              <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-3">
+                <div>
+                  <div className="text-xs font-semibold">视频按画质与时长计费（1元 = 10积分）</div>
+                  <p className="text-[11px] text-muted-foreground">
+                    按秒计费时实际扣费 = 对应画质单价 × 视频秒数；按次计费时直接扣对应画质单价。
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-5">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-medium text-muted-foreground">计费方式</span>
+                    <select
+                      value={modelForm.billingMode}
+                      onChange={(e) =>
+                        setModelForm({
+                          ...modelForm,
+                          billingMode: e.target.value as "per_call" | "per_second",
+                        })
+                      }
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-2 text-xs"
+                    >
+                      <option value="per_second">按秒计费</option>
+                      <option value="per_call">按次计费</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-medium text-muted-foreground">480p 积分</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={modelForm.rate480p}
+                      onChange={(e) => setModelForm({ ...modelForm, rate480p: e.target.value })}
+                      placeholder="选填"
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-2 text-xs font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-medium text-muted-foreground">720p 积分</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={modelForm.rate720p}
+                      onChange={(e) => setModelForm({ ...modelForm, rate720p: e.target.value })}
+                      placeholder="选填"
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-2 text-xs font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-medium text-muted-foreground">1080p 积分</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={modelForm.rate1080p}
+                      onChange={(e) => setModelForm({ ...modelForm, rate1080p: e.target.value })}
+                      placeholder="选填"
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-2 text-xs font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-medium text-muted-foreground">2K 积分</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={modelForm.rate2k}
+                      onChange={(e) => setModelForm({ ...modelForm, rate2k: e.target.value })}
+                      placeholder="选填"
+                      className="w-full rounded-lg border border-border bg-background px-2.5 py-2 text-xs font-mono"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
 
             {/* Relay / routing section */}
             <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-3">
