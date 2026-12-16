@@ -406,21 +406,15 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
         });
       }
       const viewer = await viewerService.ensureViewer(user);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const db = getAdminClient() as any;
-      const { data: subRow } = await db
-        .from("subscriptions")
-        .select("plan, billing_period, status, current_period_end, canceled_at")
-        .eq("workspace_id", viewer.workspace.id)
-        .maybeSingle();
+      const sub = await creditService.getSubscription(viewer.workspace.id);
 
       return reply.code(200).send({
-        plan: subRow?.plan ?? "free",
-        billingPeriod: subRow?.billing_period ?? null,
-        status: subRow?.status ?? "active",
+        plan: sub.plan,
+        billingPeriod: sub.billingPeriod,
+        status: sub.canceledAt ? "canceled" : "active",
         lemonSqueezySubscriptionId: null,
-        currentPeriodEnd: subRow?.current_period_end ?? null,
-        canceledAt: subRow?.canceled_at ?? null,
+        currentPeriodEnd: sub.currentPeriodEnd,
+        canceledAt: sub.canceledAt,
         customerPortalUrl: null,
       });
     });

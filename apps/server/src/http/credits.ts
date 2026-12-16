@@ -139,22 +139,47 @@ export async function registerCreditRoutes(
       );
 
       // Update subscription plan & expiration date
+      const nowIso = new Date().toISOString();
       const days = billingPeriod === "yearly" ? 365 : 30;
       const periodEnd = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 
       if (options.getAdminClient) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const db = options.getAdminClient() as any;
-        await db
+        const { data: existingSub } = await db
           .from("subscriptions")
-          .update({
-            plan: targetPlan,
-            billing_period: billingPeriod,
-            status: "active",
-            current_period_end: periodEnd,
-            canceled_at: null,
-          })
-          .eq("workspace_id", workspaceId);
+          .select("id")
+          .eq("workspace_id", workspaceId)
+          .maybeSingle();
+
+        const subPayload = {
+          plan: targetPlan,
+          billing_period: billingPeriod,
+          current_period_start: nowIso,
+          current_period_end: periodEnd,
+          canceled_at: null,
+        };
+
+        const { error: subErr } = existingSub
+          ? await db
+              .from("subscriptions")
+              .update(subPayload)
+              .eq("workspace_id", workspaceId)
+          : await db
+              .from("subscriptions")
+              .insert({
+                id: crypto.randomUUID(),
+                workspace_id: workspaceId,
+                ...subPayload,
+              });
+
+        if (subErr) {
+          throw new CreditServiceError(
+            "credit_plan_update_failed",
+            `更新订阅方案失败: ${subErr.message}`,
+            500,
+          );
+        }
       } else {
         await options.creditService.updatePlan(workspaceId, targetPlan);
       }
