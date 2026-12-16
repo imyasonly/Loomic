@@ -176,6 +176,28 @@ export async function toggleAdminPromoCode(
   return parseOrThrow<{ ok: true }>(res);
 }
 
+export async function syncAdminPromoCodesTo16688(
+  token: string,
+  payload: {
+    appId: string;
+    appSecret: string;
+    goodsNo: string;
+    codes: string[];
+  },
+) {
+  const res = await fetch(`${getServerBaseUrl()}/api/admin/promo-codes/sync-16688`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<{
+    ok: true;
+    importCount: number;
+    stockDupCount: number;
+    availableQuantity: number | null;
+  }>(res);
+}
+
 // ── Home Content & Skills & Brand Templates ──────────────────────────────────
 
 export async function fetchAdminHomeContent(token: string) {

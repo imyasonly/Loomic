@@ -100,6 +100,60 @@ const PROMO_ERROR_MAP: Record<string, string> = {
   PROMO_ALREADY_REDEEMED: "你已经使用过该兑换码了。",
 };
 
+export const DEFAULT_CREDIT_SHOP_URL = "https://www.16688.com.cn/shop/S222998";
+
+export type PurchaseConfigResponse = {
+  shopUrl: string;
+  planCreditPrices: Record<string, { monthly: number; yearly: number }>;
+};
+
+export async function fetchPurchaseConfig(): Promise<PurchaseConfigResponse> {
+  try {
+    const response = await fetch(`${getServerBaseUrl()}/api/credits/purchase-config`);
+    if (!response.ok) throw new Error("failed");
+    return (await response.json()) as PurchaseConfigResponse;
+  } catch {
+    return {
+      shopUrl: DEFAULT_CREDIT_SHOP_URL,
+      planCreditPrices: {
+        starter: { monthly: 990, yearly: 9900 },
+        pro: { monthly: 2990, yearly: 29900 },
+        ultra: { monthly: 6990, yearly: 69900 },
+        business: { monthly: 19900, yearly: 199000 },
+      },
+    };
+  }
+}
+
+export type UpgradePlanWithCreditsResponse = {
+  ok: true;
+  plan: SubscriptionPlan;
+  billingPeriod: "monthly" | "yearly";
+  creditsSpent: number;
+  newBalance: number;
+  currentPeriodEnd: string;
+};
+
+export async function upgradePlanWithCredits(
+  accessToken: string,
+  plan: string,
+  billingPeriod: "monthly" | "yearly",
+): Promise<UpgradePlanWithCreditsResponse> {
+  const response = await fetch(`${getServerBaseUrl()}/api/credits/upgrade-plan`, {
+    method: "POST",
+    headers: authJsonHeaders(accessToken),
+    body: JSON.stringify({ plan, billingPeriod }),
+  });
+  if (!response.ok) {
+    if (response.status === 401) throw new ApiAuthError();
+    const body = await response.json().catch(() => null);
+    const code = body?.error?.code ?? "upgrade_failed";
+    const message = body?.error?.message ?? "开通失败，请稍后重试。";
+    throw new ApiApplicationError(code, message);
+  }
+  return (await response.json()) as UpgradePlanWithCreditsResponse;
+}
+
 export async function redeemPromoCode(
   accessToken: string,
   code: string,

@@ -4,10 +4,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Zap, ChevronRight, Gift } from "lucide-react";
+import { Zap, ChevronRight, Gift, ExternalLink } from "lucide-react";
 import Link from "next/link";
 
 import { useAuth } from "@/lib/auth-context";
+import { DEFAULT_CREDIT_SHOP_URL } from "@/lib/credits-api";
 import { useCredits } from "@/hooks/use-credits";
 
 // ── Plan badge color map ─────────────────────────────────────
@@ -204,6 +205,21 @@ export function CreditHeaderButton() {
                     今日积分已领取
                   </div>
                 )}
+
+                {/* Buy credit code on 16688 */}
+                <a
+                  href={DEFAULT_CREDIT_SHOP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setOpen(false)}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
+                >
+                  <span className="flex items-center gap-2">
+                    <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
+                    购买积分码
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </a>
 
                 {/* Redeem promo code link */}
                 <Link

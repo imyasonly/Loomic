@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import {
   adminAdjustCreditsRequestSchema,
@@ -704,4 +704,114 @@ export async function registerAdminDashboardAndUserRoutes(
       return reply.code(200).send({ ok: true });
     },
   );
+
+  // Sync generated promo codes directly to 16688.com.cn card stock via Open API
+  // Spec: https://www.16688.com.cn/api/purchase/docs/
+  app.post("/api/admin/promo-codes/sync-16688", async (request, reply) => {
+    const ctx = await deps.guard.requireAdmin(request, reply, "promo:write");
+    if (!ctx) return;
+
+    const body = (request.body ?? {}) as {
+      appId?: string;
+      appSecret?: string;
+      goodsNo?: string;
+      codes?: string[];
+      apiBase?: string;
+    };
+    const appId = body.appId?.trim() ?? "";
+    const appSecret = body.appSecret?.trim() ?? "";
+    const goodsNo = body.goodsNo?.trim() ?? "";
+    const codes = Array.isArray(body.codes)
+      ? body.codes.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+
+    if (!appId || !appSecret || !goodsNo || codes.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: "validation_error",
+          message: "请完整填写 app_id、app_secret、商品编号 goods_no 及待上传的兑换码列表。",
+        },
+      });
+    }
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const nonce = randomBytes(12).toString("hex");
+    const params: Record<string, string | number> = {
+      app_id: appId,
+      content: codes.join("\n"),
+      expire_time: 0,
+      first: 0,
+      goods_no: goodsNo,
+      nonce,
+      remove_repeat: 1,
+      split_type: 1,
+      timestamp,
+    };
+
+    const paramString = Object.keys(params)
+      .sort()
+      .map((k) => `${k}=${String(params[k])}`)
+      .join("&");
+    const signPayload = `POST\nstocksecretbatch\nadd\n${paramString}`;
+    const sign = createHmac("sha256", appSecret).update(signPayload).digest("hex");
+
+    const base = (body.apiBase?.trim() || "https://www.16688.com.cn").replace(/\/+$/, "");
+    try {
+      const res = await fetch(`${base}/openApi/stockSecretBatch/add`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...params, sign }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        code?: number;
+        msg?: string;
+        data?: {
+          goods_no?: string;
+          import_count?: number;
+          stock_dup_count?: number;
+          available_quantity?: number;
+        };
+      } | null;
+
+      if (!res.ok || !json || json.code !== 1) {
+        return reply.code(400).send({
+          error: {
+            code: "sync_16688_failed",
+            message: json?.msg || `16688 接口返回异常 (HTTP ${res.status})`,
+          },
+        });
+      }
+
+      await writeAuditLog(deps.getAdminClient(), {
+        actorUserId: ctx.user.id,
+        actorEmail: ctx.user.email,
+        actorRole: ctx.role,
+        action: "promo.sync_16688",
+        targetType: "promo_code",
+        targetId: goodsNo,
+        afterState: {
+          goodsNo,
+          submitted: codes.length,
+          importCount: json.data?.import_count ?? codes.length,
+          availableQuantity: json.data?.available_quantity,
+        },
+        ipAddress: ctx.ipAddress,
+      });
+
+      return reply.code(200).send({
+        ok: true,
+        importCount: json.data?.import_count ?? codes.length,
+        stockDupCount: json.data?.stock_dup_count ?? 0,
+        availableQuantity: json.data?.available_quantity ?? null,
+      });
+    } catch (err) {
+      return reply.code(500).send({
+        error: {
+          code: "sync_16688_failed",
+          message: err instanceof Error ? err.message : "连接 16688 平台超时",
+        },
+      });
+    }
+  });
 }

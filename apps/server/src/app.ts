@@ -361,7 +361,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     ...(jobService ? { jobService } : {}),
     ...(tierGuard ? { tierGuard } : {}),
   });
-  void registerCreditRoutes(app, { auth, creditService, viewerService });
+  void registerCreditRoutes(app, { auth, creditService, viewerService, getAdminClient });
   if (jobService) {
     void registerJobRoutes(app, { auth, creditService, jobService, tierGuard, viewerService });
   }
@@ -406,14 +406,21 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
         });
       }
       const viewer = await viewerService.ensureViewer(user);
-      const sub = await creditService.getSubscription(viewer.workspace.id);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = getAdminClient() as any;
+      const { data: subRow } = await db
+        .from("subscriptions")
+        .select("plan, billing_period, status, current_period_end, canceled_at")
+        .eq("workspace_id", viewer.workspace.id)
+        .maybeSingle();
+
       return reply.code(200).send({
-        plan: sub?.plan ?? "free",
-        billingPeriod: null,
-        status: "active",
+        plan: subRow?.plan ?? "free",
+        billingPeriod: subRow?.billing_period ?? null,
+        status: subRow?.status ?? "active",
         lemonSqueezySubscriptionId: null,
-        currentPeriodEnd: null,
-        canceledAt: null,
+        currentPeriodEnd: subRow?.current_period_end ?? null,
+        canceledAt: subRow?.canceled_at ?? null,
         customerPortalUrl: null,
       });
     });

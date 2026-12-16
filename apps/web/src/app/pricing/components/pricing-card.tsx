@@ -30,7 +30,7 @@ export function PricingCard({
   const [loading, setLoading] = useState(false);
 
   async function handleCheckout() {
-    if (!onCheckout || tier.id === "free" || tier.id === "business") return;
+    if (!onCheckout || tier.id === "free") return;
     setLoading(true);
     try {
       await onCheckout(tier.id, billingPeriod);
@@ -84,11 +84,7 @@ export function PricingCard({
         size="lg"
         variant={tier.ctaVariant === "outline" ? "outline" : "default"}
         disabled={loading || (tier.id === "free" && !onCheckout)}
-        onClick={
-          tier.id === "free" || tier.id === "business"
-            ? undefined
-            : handleCheckout
-        }
+        onClick={tier.id === "free" ? undefined : handleCheckout}
       >
         {buttonContent}
       </Button>
@@ -138,14 +134,20 @@ export function PricingCard({
             transition={{ duration: 0.25 }}
             className="flex items-baseline gap-1"
           >
-            <span className="text-foreground text-4xl font-bold">
-              ${price}
+            <span className="text-foreground text-3xl font-bold tabular-nums">
+              {price === 0 ? "免费" : `${price.toLocaleString()} 积分`}
             </span>
-            <span className="text-muted-foreground text-sm">/月</span>
+            {price > 0 && (
+              <span className="text-muted-foreground text-sm">
+                /{billingPeriod === "yearly" ? "年" : "月"}
+              </span>
+            )}
           </motion.div>
         </AnimatePresence>
         {billingPeriod === "yearly" && tier.yearlyPrice > 0 && (
-          <p className="text-muted-foreground mt-1 text-xs">按年计费</p>
+          <p className="text-muted-foreground mt-1 text-xs">
+            折合约 {Math.round(tier.yearlyPrice / 12).toLocaleString()} 积分/月（年付省 2 个月）
+          </p>
         )}
       </div>
 

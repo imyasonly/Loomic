@@ -3,12 +3,16 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 
 import {
   PLAN_CONFIGS,
+  billingPeriodSchema,
   creditBalanceResponseSchema,
   creditTransactionsResponseSchema,
   claimDailyResponseSchema,
   setPlanRequestSchema,
+  subscriptionPlanSchema,
   applicationErrorResponseSchema,
   unauthenticatedErrorResponseSchema,
+  type BillingPeriod,
+  type SubscriptionPlan,
 } from "@loomic/shared";
 
 import {
@@ -16,7 +20,49 @@ import {
   type CreditService,
 } from "../features/credits/credit-service.js";
 import type { ViewerService } from "../features/bootstrap/ensure-user-foundation.js";
+import type { AdminSupabaseClient } from "../supabase/admin.js";
 import type { RequestAuthenticator } from "../supabase/user.js";
+
+const DEFAULT_SHOP_URL = "https://www.16688.com.cn/shop/S222998";
+
+const DEFAULT_PLAN_CREDIT_PRICES: Record<
+  Exclude<SubscriptionPlan, "free">,
+  { monthly: number; yearly: number }
+> = {
+  starter: { monthly: 990, yearly: 9900 },
+  pro: { monthly: 2990, yearly: 29900 },
+  ultra: { monthly: 6990, yearly: 69900 },
+  business: { monthly: 19900, yearly: 199000 },
+};
+
+async function loadPurchaseConfig(getAdminClient?: () => AdminSupabaseClient) {
+  let shopUrl = DEFAULT_SHOP_URL;
+  let planCreditPrices = DEFAULT_PLAN_CREDIT_PRICES;
+
+  if (getAdminClient) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = getAdminClient() as any;
+      const { data } = await db
+        .from("system_settings")
+        .select("key, value")
+        .in("key", ["billing.shop_url", "billing.plan_credit_prices"]);
+      if (Array.isArray(data)) {
+        for (const row of data) {
+          if (row.key === "billing.shop_url" && typeof row.value === "string" && row.value.trim()) {
+            shopUrl = row.value.trim();
+          }
+          if (row.key === "billing.plan_credit_prices" && row.value && typeof row.value === "object") {
+            planCreditPrices = { ...DEFAULT_PLAN_CREDIT_PRICES, ...row.value };
+          }
+        }
+      }
+    } catch {
+      // Fall back to defaults
+    }
+  }
+  return { shopUrl, planCreditPrices };
+}
 
 export async function registerCreditRoutes(
   app: FastifyInstance,
@@ -24,8 +70,106 @@ export async function registerCreditRoutes(
     auth: RequestAuthenticator;
     creditService: CreditService;
     viewerService: ViewerService;
+    getAdminClient?: () => AdminSupabaseClient;
   },
 ) {
+  // GET /api/credits/purchase-config — public shop URL & points-based membership pricing
+  app.get("/api/credits/purchase-config", async (_request, reply) => {
+    const cfg = await loadPurchaseConfig(options.getAdminClient);
+    return reply.code(200).send(cfg);
+  });
+
+  // POST /api/credits/upgrade-plan — purchase / upgrade membership using credit balance
+  app.post("/api/credits/upgrade-plan", async (request, reply) => {
+    try {
+      const user = await options.auth.authenticate(request);
+      if (!user) return sendUnauthenticated(reply);
+
+      const body = (request.body ?? {}) as { plan?: string; billingPeriod?: string };
+      const planParsed = subscriptionPlanSchema.safeParse(body.plan);
+      const periodParsed = billingPeriodSchema.safeParse(body.billingPeriod ?? "monthly");
+
+      if (!planParsed.success || !periodParsed.success || planParsed.data === "free") {
+        return reply.code(400).send(
+          applicationErrorResponseSchema.parse({
+            error: {
+              code: "invalid_request",
+              message: "请选择有效的会员套餐（starter / pro / ultra / business）与计费周期。",
+            },
+          }),
+        );
+      }
+
+      const targetPlan = planParsed.data as Exclude<SubscriptionPlan, "free">;
+      const billingPeriod = periodParsed.data as BillingPeriod;
+      const { planCreditPrices } = await loadPurchaseConfig(options.getAdminClient);
+      const requiredCredits = planCreditPrices[targetPlan]?.[billingPeriod];
+      if (!requiredCredits || requiredCredits <= 0) {
+        return reply.code(400).send(
+          applicationErrorResponseSchema.parse({
+            error: { code: "invalid_plan_price", message: "该套餐暂未开放积分开通。" },
+          }),
+        );
+      }
+
+      const viewer = await options.viewerService.ensureViewer(user);
+      const workspaceId = viewer.workspace.id;
+      const balance = await options.creditService.getBalance(workspaceId);
+
+      if (balance.balance < requiredCredits) {
+        return reply.code(402).send({
+          error: {
+            code: "insufficient_credits",
+            message: `积分不足：开通该套餐需要 ${requiredCredits.toLocaleString()} 积分，当前余额仅 ${balance.balance.toLocaleString()} 积分。`,
+            currentBalance: balance.balance,
+            requiredAmount: requiredCredits,
+          },
+        });
+      }
+
+      const periodLabel = billingPeriod === "yearly" ? "年付" : "月付";
+      await options.creditService.deductCredits(
+        workspaceId,
+        user.id,
+        requiredCredits,
+        undefined,
+        `积分开通会员：${targetPlan.toUpperCase()} (${periodLabel})`,
+      );
+
+      // Update subscription plan & expiration date
+      const days = billingPeriod === "yearly" ? 365 : 30;
+      const periodEnd = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+      if (options.getAdminClient) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const db = options.getAdminClient() as any;
+        await db
+          .from("subscriptions")
+          .update({
+            plan: targetPlan,
+            billing_period: billingPeriod,
+            status: "active",
+            current_period_end: periodEnd,
+            canceled_at: null,
+          })
+          .eq("workspace_id", workspaceId);
+      } else {
+        await options.creditService.updatePlan(workspaceId, targetPlan);
+      }
+
+      const updated = await options.creditService.getBalance(workspaceId);
+      return reply.code(200).send({
+        ok: true,
+        plan: targetPlan,
+        billingPeriod,
+        creditsSpent: requiredCredits,
+        newBalance: updated.balance,
+        currentPeriodEnd: periodEnd,
+      });
+    } catch (error) {
+      return sendCreditError(error, reply, "credit_plan_update_failed");
+    }
+  });
   // GET /api/credits — balance info
   app.get("/api/credits", async (request, reply) => {
     try {

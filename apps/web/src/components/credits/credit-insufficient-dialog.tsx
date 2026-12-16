@@ -2,11 +2,10 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, Gift, Loader2, Zap, X } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { AlertTriangle, ExternalLink, Gift, X } from "lucide-react";
+import Link from "next/link";
 
-import { useAuth } from "@/lib/auth-context";
-import { createCheckout } from "@/lib/payments-api";
+import { DEFAULT_CREDIT_SHOP_URL } from "@/lib/credits-api";
 
 interface CreditInsufficientDialogProps {
   open: boolean;
@@ -18,14 +17,6 @@ interface CreditInsufficientDialogProps {
   onClaimDaily?: () => Promise<void>;
 }
 
-function openLemonCheckout(url: string) {
-  if (window.LemonSqueezy?.Url?.Open) {
-    window.LemonSqueezy.Url.Open(url);
-  } else {
-    window.open(url, "_blank");
-  }
-}
-
 export function CreditInsufficientDialog({
   open,
   onClose,
@@ -35,34 +26,8 @@ export function CreditInsufficientDialog({
   dailyClaimed,
   onClaimDaily,
 }: CreditInsufficientDialogProps) {
-  const { session } = useAuth();
-  const accessTokenRef = useRef(session?.access_token);
-  accessTokenRef.current = session?.access_token;
-
   const isFree = plan === "free";
   const canClaim = isFree && !dailyClaimed && !!onClaimDaily;
-  const [upgrading, setUpgrading] = useState(false);
-
-  const handleUpgrade = useCallback(async () => {
-    const token = accessTokenRef.current;
-    if (!token) {
-      window.location.href = "/pricing";
-      return;
-    }
-
-    setUpgrading(true);
-    try {
-      // Default to Pro monthly as the recommended upgrade path
-      const { checkoutUrl } = await createCheckout(token, "pro", "monthly");
-      onClose();
-      openLemonCheckout(checkoutUrl);
-    } catch {
-      // Fallback to pricing page on error
-      window.location.href = "/pricing";
-    } finally {
-      setUpgrading(false);
-    }
-  }, [onClose]);
 
   return (
     <AnimatePresence>
@@ -152,19 +117,23 @@ export function CreditInsufficientDialog({
                   领取每日积分
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleUpgrade}
-                disabled={upgrading}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+              <a
+                href={DEFAULT_CREDIT_SHOP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
               >
-                {upgrading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Zap className="h-4 w-4" />
-                )}
-                升级方案
-              </button>
+                <ExternalLink className="h-4 w-4" />
+                去 16688 购买积分码
+              </a>
+              <Link
+                href="/settings?tab=billing#redeem"
+                onClick={onClose}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+              >
+                <Gift className="h-4 w-4" />
+                已有兑换码？去兑换
+              </Link>
               <button
                 type="button"
                 onClick={onClose}

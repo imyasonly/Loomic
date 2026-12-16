@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Ticket } from "lucide-react";
+import { Copy, Plus, Ticket, Upload } from "lucide-react";
 import type { PromoCodeItem } from "@loomic/shared";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import {
   createAdminPromoCodes,
   fetchAdminPromoCodes,
   fetchAdminTransactions,
+  syncAdminPromoCodesTo16688,
   toggleAdminPromoCode,
 } from "@/lib/admin-api";
 import { useAuth } from "@/lib/auth-context";
@@ -25,11 +26,19 @@ export default function AdminBillingPage() {
   const [msg, setMsg] = useState<string | null>(null);
 
   // Create promo form
-  const [prefix, setPrefix] = useState("BRAND");
-  const [count, setCount] = useState("5");
-  const [credits, setCredits] = useState("200");
+  const [prefix, setPrefix] = useState("RIFF");
+  const [count, setCount] = useState("10");
+  const [credits, setCredits] = useState("1000");
   const [maxUses, setMaxUses] = useState("1");
   const [note, setNote] = useState("");
+  const [lastCreatedCodes, setLastCreatedCodes] = useState<string[]>([]);
+
+  // 16688 Open API sync form
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [c16688AppId, setC16688AppId] = useState("");
+  const [c16688Secret, setC16688Secret] = useState("");
+  const [c16688GoodsNo, setC16688GoodsNo] = useState("");
+  const [syncing16688, setSyncing16688] = useState(false);
 
   const load = useCallback(async () => {
     if (!session?.access_token) return;
@@ -55,11 +64,48 @@ export default function AdminBillingPage() {
         maxUses: Math.max(1, Number.parseInt(maxUses, 10) || 1),
         note: note.trim() || undefined,
       });
-      setMsg(`成功生成 ${res.promoCodes.length} 个兑换码`);
+      const created = res.promoCodes
+        .map((r) => String(r.code ?? ""))
+        .filter(Boolean);
+      setLastCreatedCodes(created);
+      setMsg(`成功生成 ${created.length} 个兑换码，可直接复制或一键同步上传到 16688 店铺库存`);
       setNote("");
       await load();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "生成失败");
+    }
+  };
+
+  const handleSync16688 = async () => {
+    if (!session?.access_token || syncing16688) return;
+    const codesToSync =
+      lastCreatedCodes.length > 0
+        ? lastCreatedCodes
+        : promoCodes
+            .filter((p) => p.isActive && p.usedCount < p.maxUses)
+            .map((p) => p.code);
+
+    if (codesToSync.length === 0) {
+      setMsg("没有可同步的未使用兑换码，请先批量生成。");
+      return;
+    }
+    setSyncing16688(true);
+    try {
+      const res = await syncAdminPromoCodesTo16688(session.access_token, {
+        appId: c16688AppId.trim(),
+        appSecret: c16688Secret.trim(),
+        goodsNo: c16688GoodsNo.trim(),
+        codes: codesToSync,
+      });
+      setMsg(
+        `16688 补货成功：实际导入 ${res.importCount} 张（重复跳过 ${res.stockDupCount} 张）${
+          res.availableQuantity !== null ? `，当前商品可售库存 ${res.availableQuantity} 张` : ""
+        }`,
+      );
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "同步至 16688 失败");
+    } finally {
+      setSyncing16688(false);
     }
   };
 
@@ -143,12 +189,74 @@ export default function AdminBillingPage() {
                   className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
                 />
               </div>
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" onClick={handleCreatePromos}>
                   <Plus className="mr-1.5 h-3.5 w-3.5" />
                   生成兑换码
                 </Button>
+                {lastCreatedCodes.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(lastCreatedCodes.join("\n"));
+                      setMsg(`已复制本次生成的 ${lastCreatedCodes.length} 个兑换码（每行一个，可直接粘贴到 16688 后台）`);
+                    }}
+                  >
+                    <Copy className="mr-1.5 h-3.5 w-3.5" />
+                    复制本次 {lastCreatedCodes.length} 个卡密
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSyncOpen((v) => !v)}
+                >
+                  <Upload className="mr-1.5 h-3.5 w-3.5" />
+                  {syncOpen ? "收起 16688 自动补货" : "16688 API 一键补货"}
+                </Button>
               </div>
+
+              {syncOpen && (
+                <div className="mt-4 rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+                  <div className="text-xs text-muted-foreground">
+                    调用 16688 Open API（<code>/openApi/stockSecretBatch/add</code>）直接上传
+                    {lastCreatedCodes.length > 0
+                      ? `本次生成的 ${lastCreatedCodes.length} 张卡密`
+                      : "当前所有未使用的有效卡密"}
+                    到对应商品库存：
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <input
+                      value={c16688AppId}
+                      onChange={(e) => setC16688AppId(e.target.value)}
+                      placeholder="16688 app_id"
+                      className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-mono"
+                    />
+                    <input
+                      type="password"
+                      value={c16688Secret}
+                      onChange={(e) => setC16688Secret(e.target.value)}
+                      placeholder="16688 app_secret"
+                      className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-mono"
+                    />
+                    <input
+                      value={c16688GoodsNo}
+                      onChange={(e) => setC16688GoodsNo(e.target.value)}
+                      placeholder="商品编号 goods_no（如 G10001）"
+                      className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={syncing16688 || !c16688AppId.trim() || !c16688Secret.trim() || !c16688GoodsNo.trim()}
+                    onClick={() => void handleSync16688()}
+                  >
+                    <Upload className="mr-1.5 h-3.5 w-3.5" />
+                    {syncing16688 ? "上传中..." : "立即推送至 16688 库存"}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
