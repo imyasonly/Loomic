@@ -7,12 +7,30 @@ import { decryptSecret } from "./crypto.js";
 
 const CACHE_TTL_MS = 30_000;
 
+export type ResolvedModelRoute = {
+  modelId: string;
+  provider: string;
+  upstreamModel?: string;
+  apiProtocol?: string;
+  apiKey?: string;
+  baseUrl?: string;
+  credentialId?: string;
+};
+
 export type DynamicModelsService = {
   getEnabledCatalog(capability?: "llm" | "image" | "video"): Promise<ModelCatalogItem[]>;
+  getAllCatalog(): Promise<ModelCatalogItem[]>;
+  resolveModelRoute(modelId: string): Promise<ResolvedModelRoute | null>;
   syncRuntimeProviders(): Promise<void>;
   invalidateCache(): void;
   getMasterSecret(): string;
 };
+
+let activeDynamicModelsService: DynamicModelsService | null = null;
+
+export function getActiveDynamicModelsService(): DynamicModelsService | null {
+  return activeDynamicModelsService;
+}
 
 export function createDynamicModelsService(options: {
   getAdminClient: () => AdminSupabaseClient;
@@ -26,13 +44,12 @@ export function createDynamicModelsService(options: {
     options.env.supabaseServiceRoleKey ??
     "loomic-dev-credential-secret";
 
-  async function loadCatalogFromDb(): Promise<ModelCatalogItem[]> {
+  async function loadAllCatalogFromDb(): Promise<ModelCatalogItem[]> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = options.getAdminClient() as any;
     const { data, error } = await db
       .from("model_catalog")
       .select("*")
-      .eq("is_enabled", true)
       .order("sort_order", { ascending: true });
 
     if (error || !Array.isArray(data)) {
@@ -53,6 +70,85 @@ export function createDynamicModelsService(options: {
       config: (row.config as Record<string, unknown>) ?? {},
       updatedAt: row.updated_at ? String(row.updated_at) : undefined,
     }));
+  }
+
+  async function getAllCatalog(): Promise<ModelCatalogItem[]> {
+    const now = Date.now();
+    if (!cachedCatalog || now > cachedCatalog.expiresAt) {
+      const items = await loadAllCatalogFromDb();
+      cachedCatalog = { items, expiresAt: now + CACHE_TTL_MS };
+    }
+    if (now - lastProviderSyncAt > CACHE_TTL_MS) {
+      void syncRuntimeProviders();
+    }
+    return cachedCatalog.items;
+  }
+
+  async function resolveModelRoute(modelId: string): Promise<ResolvedModelRoute | null> {
+    try {
+      const catalog = await getAllCatalog();
+      const item = catalog.find((m) => m.id === modelId);
+      if (!item) return null;
+
+      const cfg = (item.config ?? {}) as Record<string, unknown>;
+      const credentialId =
+        typeof cfg.credentialId === "string" && cfg.credentialId.trim()
+          ? cfg.credentialId.trim()
+          : undefined;
+      const upstreamModel =
+        typeof cfg.upstreamModel === "string" && cfg.upstreamModel.trim()
+          ? cfg.upstreamModel.trim()
+          : undefined;
+      const apiProtocol =
+        typeof cfg.apiProtocol === "string" && cfg.apiProtocol.trim()
+          ? cfg.apiProtocol.trim()
+          : undefined;
+      const modelBaseUrl =
+        typeof cfg.baseUrl === "string" && cfg.baseUrl.trim()
+          ? cfg.baseUrl.trim()
+          : undefined;
+
+      // No per-model override configured
+      if (!credentialId && !upstreamModel && !apiProtocol && !modelBaseUrl) {
+        return null;
+      }
+
+      let apiKey: string | undefined;
+      let credBaseUrl: string | undefined;
+
+      if (credentialId) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const db = options.getAdminClient() as any;
+        const { data: cred } = await db
+          .from("provider_credentials")
+          .select("base_url, encrypted_api_key, is_active")
+          .eq("id", credentialId)
+          .maybeSingle();
+
+        if (cred && cred.encrypted_api_key) {
+          try {
+            apiKey = decryptSecret(String(cred.encrypted_api_key), getMasterSecret());
+            if (cred.base_url) credBaseUrl = String(cred.base_url);
+          } catch (err) {
+            console.warn(`[dynamic-models] Failed to decrypt credential ${credentialId}:`, err);
+          }
+        }
+      }
+
+      const resolvedBaseUrl = modelBaseUrl ?? credBaseUrl;
+      return {
+        modelId: item.id,
+        provider: item.provider,
+        ...(upstreamModel ? { upstreamModel } : {}),
+        ...(apiProtocol ? { apiProtocol } : {}),
+        ...(apiKey ? { apiKey } : {}),
+        ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+        ...(credentialId ? { credentialId } : {}),
+      };
+    } catch (err) {
+      console.warn(`[dynamic-models] resolveModelRoute(${modelId}) failed:`, err);
+      return null;
+    }
   }
 
   async function syncRuntimeProviders(): Promise<void> {
@@ -85,16 +181,25 @@ export function createDynamicModelsService(options: {
         } catch {
           continue;
         }
-        const baseUrl = row.base_url ? String(row.base_url) : undefined;
+        const baseUrl = row.base_url ? String(row.base_url).trim() : undefined;
         const extra = (row.extra_config as Record<string, unknown>) ?? {};
 
         switch (provider) {
           case "openai":
             mergedEnv.openAIApiKey = apiKey;
-            if (baseUrl) mergedEnv.openAIApiBase = baseUrl;
+            process.env.OPENAI_API_KEY = apiKey;
+            if (baseUrl) {
+              mergedEnv.openAIApiBase = baseUrl;
+              process.env.OPENAI_BASE_URL = baseUrl;
+            }
             break;
           case "google":
             mergedEnv.googleApiKey = apiKey;
+            process.env.GOOGLE_API_KEY = apiKey;
+            if (baseUrl) {
+              mergedEnv.googleApiBase = baseUrl;
+              process.env.GOOGLE_API_BASE = baseUrl;
+            }
             break;
           case "vertex":
             if (typeof extra.project === "string") mergedEnv.googleVertexProject = extra.project;
@@ -124,20 +229,14 @@ export function createDynamicModelsService(options: {
     }
   }
 
-  return {
+  const service: DynamicModelsService = {
     async getEnabledCatalog(capability) {
-      const now = Date.now();
-      if (!cachedCatalog || now > cachedCatalog.expiresAt) {
-        const items = await loadCatalogFromDb();
-        cachedCatalog = { items, expiresAt: now + CACHE_TTL_MS };
-      }
-      if (now - lastProviderSyncAt > CACHE_TTL_MS) {
-        void syncRuntimeProviders();
-      }
-      return capability
-        ? cachedCatalog.items.filter((m) => m.capability === capability)
-        : cachedCatalog.items;
+      const items = await getAllCatalog();
+      const enabled = items.filter((m) => m.isEnabled);
+      return capability ? enabled.filter((m) => m.capability === capability) : enabled;
     },
+    getAllCatalog,
+    resolveModelRoute,
     syncRuntimeProviders,
     invalidateCache() {
       cachedCatalog = null;
@@ -145,4 +244,7 @@ export function createDynamicModelsService(options: {
     },
     getMasterSecret,
   };
+
+  activeDynamicModelsService = service;
+  return service;
 }

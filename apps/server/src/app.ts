@@ -332,8 +332,18 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     viewerService,
   });
   void registerModelRoutes(app, env, dynamicModelsService);
-  void registerImageModelRoutes(app, { auth, creditService, viewerService });
-  void registerVideoModelRoutes(app, { auth, creditService, viewerService });
+  void registerImageModelRoutes(app, {
+    auth,
+    creditService,
+    viewerService,
+    dynamicModelsService,
+  });
+  void registerVideoModelRoutes(app, {
+    auth,
+    creditService,
+    viewerService,
+    dynamicModelsService,
+  });
   void registerChatRoutes(app, {
     auth,
     chatService,
@@ -369,7 +379,9 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     creditService,
   });
 
-  // Payment routes — only registered when Lemon Squeezy is configured
+  // Payment routes — register full Lemon Squeezy routes when configured,
+  // otherwise still expose GET /api/payments/subscription backed by creditService
+  // so Settings -> Billing always loads the workspace's active plan cleanly.
   if (paymentService) {
     void registerPaymentRoutes(app, { auth, paymentService, viewerService });
 
@@ -385,6 +397,26 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
         });
       });
     }
+  } else {
+    app.get("/api/payments/subscription", async (request, reply) => {
+      const user = await auth.authenticate(request);
+      if (!user) {
+        return reply.code(401).send({
+          error: { code: "unauthorized", message: "Missing or invalid bearer token." },
+        });
+      }
+      const viewer = await viewerService.ensureViewer(user);
+      const sub = await creditService.getSubscription(viewer.workspace.id);
+      return reply.code(200).send({
+        plan: sub?.plan ?? "free",
+        billingPeriod: null,
+        status: "active",
+        lemonSqueezySubscriptionId: null,
+        currentPeriodEnd: null,
+        canceledAt: null,
+        customerPortalUrl: null,
+      });
+    });
   }
 
   return app;

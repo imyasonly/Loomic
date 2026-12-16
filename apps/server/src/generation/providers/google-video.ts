@@ -211,9 +211,13 @@ export class GoogleVideoProvider implements VideoProvider {
   private client: GoogleGenAI;
   private apiKey: string;
 
-  constructor(apiKey: string) {
+  constructor(apiKey: string, baseUrl?: string) {
     this.apiKey = apiKey;
-    this.client = new GoogleGenAI({ apiKey });
+    const cleanBase = baseUrl?.trim().replace(/\/+$/, "");
+    this.client = new GoogleGenAI({
+      apiKey,
+      ...(cleanBase ? { httpOptions: { baseUrl: cleanBase } } : {}),
+    });
   }
 
   async generate(params: VideoGenerateParams): Promise<GeneratedVideo> {

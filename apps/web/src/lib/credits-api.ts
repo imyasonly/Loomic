@@ -85,3 +85,38 @@ export async function adminSetPlan(
   if (!response.ok) return handleErrorResponse(response);
   return (await response.json()) as CreditBalanceResponse;
 }
+
+export type RedeemPromoResponse = {
+  ok: true;
+  creditsGranted: number;
+  newBalance: number;
+};
+
+const PROMO_ERROR_MAP: Record<string, string> = {
+  PROMO_NOT_FOUND: "兑换码不存在，请检查是否输入正确。",
+  PROMO_INACTIVE: "该兑换码已停用。",
+  PROMO_EXPIRED: "该兑换码已过期。",
+  PROMO_EXHAUSTED: "该兑换码已被领完。",
+  PROMO_ALREADY_REDEEMED: "你已经使用过该兑换码了。",
+};
+
+export async function redeemPromoCode(
+  accessToken: string,
+  code: string,
+): Promise<RedeemPromoResponse> {
+  const response = await fetch(`${getServerBaseUrl()}/api/credits/redeem-promo`, {
+    method: "POST",
+    headers: authJsonHeaders(accessToken),
+    body: JSON.stringify({ code: code.trim() }),
+  });
+  if (!response.ok) {
+    if (response.status === 401) throw new ApiAuthError();
+    const body = await response.json().catch(() => null);
+    const rawMsg = String(body?.error?.message ?? "");
+    const mapped =
+      Object.entries(PROMO_ERROR_MAP).find(([key]) => rawMsg.includes(key))?.[1] ??
+      (rawMsg || "兑换失败，请稍后重试。");
+    throw new ApiApplicationError(body?.error?.code ?? "promo_redeem_failed", mapped);
+  }
+  return (await response.json()) as RedeemPromoResponse;
+}

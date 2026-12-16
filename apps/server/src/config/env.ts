@@ -30,6 +30,7 @@ export type ServerEnv = {
   agentFilesRoot?: string;
   agentModel: string;
   bootstrapAdminEmails?: string[];
+  googleApiBase?: string;
   googleApiKey?: string;
   googleApplicationCredentials?: string;
   googleFontsApiKey?: string;
@@ -194,6 +195,9 @@ export function loadServerEnv(
   const supabaseProjectId =
     overrides.supabaseProjectId ??
     normalizeOptionalString(source.SUPABASE_PROJECT_ID);
+  const googleApiBase =
+    overrides.googleApiBase ??
+    normalizeOptionalString(source.GOOGLE_API_BASE ?? source.GEMINI_API_BASE);
   const googleApiKey =
     overrides.googleApiKey ?? normalizeOptionalString(source.GOOGLE_API_KEY);
   const googleApplicationCredentials =
@@ -331,6 +335,7 @@ export function loadServerEnv(
     ...(bootstrapAdminEmails && bootstrapAdminEmails.length > 0
       ? { bootstrapAdminEmails }
       : {}),
+    ...(googleApiBase ? { googleApiBase } : {}),
     ...(googleApiKey ? { googleApiKey } : {}),
     ...(googleApplicationCredentials ? { googleApplicationCredentials } : {}),
     ...(openAIApiBase ? { openAIApiBase } : {}),

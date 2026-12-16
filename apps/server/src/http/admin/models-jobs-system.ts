@@ -6,7 +6,7 @@ import {
 } from "@loomic/shared";
 
 import { writeAuditLog } from "../../features/admin/admin-auth.js";
-import { encryptSecret, maskApiKey } from "../../features/admin/crypto.js";
+import { decryptSecret, encryptSecret, maskApiKey } from "../../features/admin/crypto.js";
 import type { DynamicModelsService } from "../../features/admin/dynamic-models-service.js";
 import type { AdminRouteDeps } from "./dashboard-users.js";
 
@@ -16,7 +16,7 @@ const DEFAULT_SEED_MODELS = [
     capability: "llm",
     provider: "google",
     display_name: "Gemini 3 Flash",
-    description: "Fast multimodal agent model",
+    description: "高速多模态智能体对话模型",
     credit_cost: 0,
     min_plan: "free",
     is_enabled: true,
@@ -28,7 +28,7 @@ const DEFAULT_SEED_MODELS = [
     capability: "llm",
     provider: "google",
     display_name: "Gemini 2.5 Pro",
-    description: "High-reasoning multimodal agent model",
+    description: "深度推理多模态智能体模型",
     credit_cost: 0,
     min_plan: "starter",
     is_enabled: true,
@@ -40,7 +40,7 @@ const DEFAULT_SEED_MODELS = [
     capability: "llm",
     provider: "openai",
     display_name: "GPT-4.1",
-    description: "OpenAI flagship coding & design reasoning model",
+    description: "OpenAI 旗舰代码与设计推理模型",
     credit_cost: 0,
     min_plan: "free",
     is_enabled: true,
@@ -52,7 +52,7 @@ const DEFAULT_SEED_MODELS = [
     capability: "llm",
     provider: "openai",
     display_name: "GPT-4o",
-    description: "OpenAI omni multimodal model",
+    description: "OpenAI 全能多模态对话模型",
     credit_cost: 0,
     min_plan: "free",
     is_enabled: true,
@@ -60,47 +60,71 @@ const DEFAULT_SEED_MODELS = [
     sort_order: 40,
   },
   {
-    id: "google:imagen-4.0-generate-001",
+    id: "google-official/gemini-3-pro-image-preview",
     capability: "image",
     provider: "google",
-    display_name: "Google Imagen 4",
-    description: "High-fidelity brand & marketing image generation",
-    credit_cost: 10,
+    display_name: "Nano Banana Pro",
+    description: "Google Gemini 3 Pro 生图与编辑，最高 4K 分辨率",
+    credit_cost: 15,
     min_plan: "free",
     is_enabled: true,
     is_featured: true,
     sort_order: 10,
   },
   {
-    id: "openai:gpt-image-1",
+    id: "google-official/gemini-3.1-flash-image-preview",
     capability: "image",
-    provider: "openai",
-    display_name: "OpenAI GPT Image 1",
-    description: "Text-accurate graphic & layout image generation",
-    credit_cost: 15,
-    min_plan: "starter",
+    provider: "google",
+    display_name: "Nano Banana 2",
+    description: "Google Gemini 3.1 高速生图与多图编辑",
+    credit_cost: 10,
+    min_plan: "free",
     is_enabled: true,
     is_featured: true,
     sort_order: 20,
   },
   {
-    id: "replicate:black-forest-labs/flux-kontext-pro",
+    id: "google-official/gemini-2.5-flash-image",
     capability: "image",
-    provider: "replicate",
-    display_name: "Flux Kontext Pro",
-    description: "Context-aware image editing & generation",
-    credit_cost: 12,
+    provider: "google",
+    display_name: "Nano Banana",
+    description: "Google Gemini 2.5 原生生图，速度与质量均衡",
+    credit_cost: 8,
     min_plan: "free",
     is_enabled: true,
     is_featured: false,
     sort_order: 30,
   },
   {
-    id: "google:veo-3.1-generate-preview",
+    id: "openai/gpt-image-1",
+    capability: "image",
+    provider: "openai",
+    display_name: "GPT Image 1",
+    description: "OpenAI 精准文字与海报排版生图",
+    credit_cost: 15,
+    min_plan: "starter",
+    is_enabled: true,
+    is_featured: false,
+    sort_order: 40,
+  },
+  {
+    id: "black-forest-labs/flux-kontext-pro",
+    capability: "image",
+    provider: "replicate",
+    display_name: "Flux Kontext Pro",
+    description: "上下文感知图像编辑与生成",
+    credit_cost: 12,
+    min_plan: "free",
+    is_enabled: true,
+    is_featured: false,
+    sort_order: 50,
+  },
+  {
+    id: "google-official/veo-3.1-generate-preview",
     capability: "video",
     provider: "google",
     display_name: "Google Veo 3.1",
-    description: "Cinematic video generation with native audio",
+    description: "支持原生音频的电影级视频生成",
     credit_cost: 60,
     min_plan: "pro",
     is_enabled: true,
@@ -108,11 +132,11 @@ const DEFAULT_SEED_MODELS = [
     sort_order: 10,
   },
   {
-    id: "replicate:kwaivgi/kling-v2.0",
+    id: "kwaivgi/kling-v2.0",
     capability: "video",
     provider: "replicate",
     display_name: "Kling v2.0",
-    description: "Commercial motion & product video generation",
+    description: "商业动效与产品展示视频生成",
     credit_cost: 50,
     min_plan: "starter",
     is_enabled: true,
@@ -465,6 +489,109 @@ export async function registerAdminModelsJobsSystemRoutes(
       });
 
       return reply.code(200).send({ ok: true });
+    },
+  );
+
+  // One-click connectivity test for an encrypted provider/relay credential
+  app.post<{ Params: { id: string } }>(
+    "/api/admin/credentials/:id/test",
+    async (request, reply) => {
+      const ctx = await deps.guard.requireAdmin(request, reply, "credentials:read");
+      if (!ctx) return;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = deps.getAdminClient() as any;
+      const { data: cred, error } = await db
+        .from("provider_credentials")
+        .select("id, provider, label, base_url, encrypted_api_key")
+        .eq("id", request.params.id)
+        .maybeSingle();
+
+      if (error || !cred) {
+        return reply
+          .code(404)
+          .send({ error: { code: "credential_not_found", message: "未找到该凭证" } });
+      }
+
+      let apiKey: string;
+      try {
+        apiKey = decryptSecret(
+          String(cred.encrypted_api_key),
+          deps.dynamicModelsService.getMasterSecret(),
+        );
+      } catch {
+        return reply.code(200).send({
+          ok: false,
+          status: 0,
+          latencyMs: 0,
+          message: "凭证解密失败，请重新保存 API Key",
+        });
+      }
+
+      const provider = String(cred.provider).toLowerCase();
+      const rawBase = cred.base_url ? String(cred.base_url).trim().replace(/\/+$/, "") : "";
+      let testUrl = "";
+      const headers: Record<string, string> = {};
+
+      if (provider === "google") {
+        const base = rawBase || "https://generativelanguage.googleapis.com";
+        const suffix =
+          base.endsWith("/v1beta") || base.endsWith("/v1") ? "/models" : "/v1beta/models";
+        testUrl = `${base}${suffix}`;
+        headers["x-goog-api-key"] = apiKey;
+        headers.Authorization = `Bearer ${apiKey}`;
+      } else if (provider === "openai" || provider === "volces" || provider === "metaso") {
+        const defaultBase =
+          provider === "volces"
+            ? "https://ark.cn-beijing.volces.com/api/v3"
+            : provider === "metaso"
+              ? "https://api.minimaxi.com/v1"
+              : "https://api.openai.com/v1";
+        const base = rawBase || defaultBase;
+        testUrl = base.endsWith("/models") ? base : `${base}/models`;
+        headers.Authorization = `Bearer ${apiKey}`;
+      } else if (provider === "replicate") {
+        const base = rawBase || "https://api.replicate.com/v1";
+        testUrl = `${base}/account`;
+        headers.Authorization = `Bearer ${apiKey}`;
+      } else {
+        const base = rawBase || "https://api.openai.com/v1";
+        testUrl = `${base}/models`;
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
+
+      const t0 = Date.now();
+      try {
+        const res = await fetch(testUrl, {
+          method: "GET",
+          headers,
+          signal: AbortSignal.timeout(10_000),
+        });
+        const latencyMs = Date.now() - t0;
+        if (res.ok) {
+          return reply.code(200).send({
+            ok: true,
+            status: res.status,
+            latencyMs,
+            message: `连接成功 (HTTP ${res.status}, ${latencyMs}ms)`,
+          });
+        }
+        const errText = (await res.text().catch(() => "")).slice(0, 180);
+        return reply.code(200).send({
+          ok: false,
+          status: res.status,
+          latencyMs,
+          message: `HTTP ${res.status}${errText ? `: ${errText}` : ""}`,
+        });
+      } catch (err) {
+        const latencyMs = Date.now() - t0;
+        return reply.code(200).send({
+          ok: false,
+          status: 0,
+          latencyMs,
+          message: err instanceof Error ? err.message : "连接超时或网络不可达",
+        });
+      }
     },
   );
 

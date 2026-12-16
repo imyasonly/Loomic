@@ -76,12 +76,18 @@ export class GoogleImageProvider implements ImageProvider {
 
   private client: GoogleGenAI;
 
-  constructor(apiKey: string) {
-    this.client = new GoogleGenAI({ apiKey });
+  constructor(apiKey: string, baseUrl?: string) {
+    const cleanBase = baseUrl?.trim().replace(/\/+$/, "");
+    this.client = new GoogleGenAI({
+      apiKey,
+      ...(cleanBase ? { httpOptions: { baseUrl: cleanBase } } : {}),
+    });
   }
 
   async generate(params: ImageGenerateParams): Promise<GeneratedImage> {
-    const apiModel = MODEL_MAP[params.model];
+    const apiModel =
+      MODEL_MAP[params.model] ??
+      params.model.replace(/^(google-official\/|google:)/, "");
     if (!apiModel) {
       throw new GenerationError(
         PROVIDER_NAME,

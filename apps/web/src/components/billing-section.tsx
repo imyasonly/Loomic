@@ -6,19 +6,62 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  Gift,
   Loader2,
   AlertTriangle,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
+import { useCredits } from "@/hooks/use-credits";
 import { useSubscription } from "@/hooks/use-subscription";
+import { useAuth } from "@/lib/auth-context";
+import { redeemPromoCode } from "@/lib/credits-api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export function BillingSection() {
+  const { session } = useAuth();
+  const { refresh: refreshCredits } = useCredits();
   const { subscription, loading, error, cancel } = useSubscription();
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+
+  // Promo code redemption state
+  const [promoCode, setPromoCode] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
+  const [promoFeedback, setPromoFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const handleRedeem = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      const token = session?.access_token;
+      const trimmed = promoCode.trim();
+      if (!token || !trimmed || redeeming) return;
+      setRedeeming(true);
+      setPromoFeedback(null);
+      try {
+        const res = await redeemPromoCode(token, trimmed);
+        setPromoCode("");
+        setPromoFeedback({
+          type: "success",
+          message: `兑换成功！已到账 +${res.creditsGranted.toLocaleString()} 积分，当前可用余额 ${res.newBalance.toLocaleString()} 积分。`,
+        });
+        await refreshCredits();
+      } catch (err) {
+        setPromoFeedback({
+          type: "error",
+          message: err instanceof Error ? err.message : "兑换失败，请稍后重试。",
+        });
+      } finally {
+        setRedeeming(false);
+      }
+    },
+    [session?.access_token, promoCode, redeeming, refreshCredits],
+  );
 
   const handleCancel = useCallback(async () => {
     setCancelling(true);
@@ -129,6 +172,51 @@ export function BillingSection() {
           >
             取消订阅
           </Button>
+        )}
+      </div>
+
+      {/* Promo code redemption card */}
+      <div id="redeem" className="rounded-lg border p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Gift className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm font-medium">兑换积分码</span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          输入活动或官方发放的兑换码，积分将立即充入当前工作区账户。
+        </p>
+        <form onSubmit={handleRedeem} className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            value={promoCode}
+            onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+            placeholder="请输入兑换码（如 RIFF-XXXX）"
+            className="font-mono uppercase sm:flex-1"
+            disabled={redeeming}
+          />
+          <Button
+            type="submit"
+            size="default"
+            disabled={redeeming || !promoCode.trim()}
+          >
+            {redeeming ? (
+              <>
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                兑换中...
+              </>
+            ) : (
+              "立即兑换"
+            )}
+          </Button>
+        </form>
+        {promoFeedback && (
+          <p
+            className={`text-xs ${
+              promoFeedback.type === "success"
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-destructive"
+            }`}
+          >
+            {promoFeedback.message}
+          </p>
         )}
       </div>
 

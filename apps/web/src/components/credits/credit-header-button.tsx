@@ -205,6 +205,19 @@ export function CreditHeaderButton() {
                   </div>
                 )}
 
+                {/* Redeem promo code link */}
+                <Link
+                  href="/settings?tab=billing#redeem"
+                  onClick={() => setOpen(false)}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
+                >
+                  <span className="flex items-center gap-2">
+                    <Gift className="h-3.5 w-3.5 text-muted-foreground" />
+                    兑换积分码
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </Link>
+
                 {/* Usage details link */}
                 <Link
                   href="/settings?tab=usage"

@@ -38,10 +38,14 @@ export function registerAllProviders(env: ServerEnv): void {
     registerVideoProvider(new ReplicateVideoProvider(env.replicateApiToken));
   }
 
-  // Google Developer API — image + video
+  // Google Developer API — image + video (supports custom relay base URL)
   if (env.googleApiKey) {
-    registerImageProvider(new GoogleImageProvider(env.googleApiKey));
-    registerVideoProvider(new GoogleVideoProvider(env.googleApiKey));
+    registerImageProvider(
+      new GoogleImageProvider(env.googleApiKey, env.googleApiBase),
+    );
+    registerVideoProvider(
+      new GoogleVideoProvider(env.googleApiKey, env.googleApiBase),
+    );
   }
 
   // Google Vertex AI — image + video (coexists with Developer API)

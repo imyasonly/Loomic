@@ -169,6 +169,9 @@ function createStreamingChatModel(specifier: string): BaseLanguageModel {
       return new ChatGoogleGenerativeAI({
         model: modelName,
         apiKey: process.env.GOOGLE_API_KEY!,
+        ...(process.env.GOOGLE_API_BASE
+          ? { baseUrl: process.env.GOOGLE_API_BASE }
+          : {}),
         streaming: true,
         thinkingConfig: {
           includeThoughts: true,

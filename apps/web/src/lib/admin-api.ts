@@ -388,6 +388,19 @@ export async function deleteAdminCredential(token: string, id: string) {
   return parseOrThrow(res);
 }
 
+export async function testAdminCredential(token: string, id: string) {
+  const res = await fetch(`${getServerBaseUrl()}/api/admin/credentials/${id}/test`, {
+    method: "POST",
+    headers: authHeaders(token),
+  });
+  return parseOrThrow<{
+    ok: boolean;
+    status: number;
+    latencyMs: number;
+    message: string;
+  }>(res);
+}
+
 // ── Jobs, System Settings & Audit Logs ───────────────────────────────────────
 
 export async function fetchAdminJobs(token: string, status = "all", jobType = "all") {

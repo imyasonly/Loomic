@@ -2,6 +2,7 @@
 import { registerExecutor, type ExecutorContext } from "../job-executor.js";
 import { generateImage } from "../../../generation/image-generation.js";
 import { resolveImageProviderName } from "../../../generation/providers/registry.js";
+import { getActiveDynamicModelsService } from "../../admin/dynamic-models-service.js";
 import { applyWatermark } from "../../credits/watermark.js";
 
 import type { ImageQualityLevel, SubscriptionPlan } from "@loomic/shared";
@@ -41,9 +42,19 @@ registerExecutor("image_generation", async (jobId, _rawPayload, ctx: ExecutorCon
   const createdBy: string | null = jobRow.created_by ?? null;
   const workspaceId: string = jobRow.workspace_id ?? jobId;
 
-  // Resolve provider dynamically from model ID via registry
+  // Resolve provider dynamically from model ID via registry or dynamic model_catalog
   const model = payload.model ?? "black-forest-labs/flux-kontext-pro";
-  const providerName = resolveImageProviderName(model);
+  let providerName: string;
+  try {
+    providerName = resolveImageProviderName(model);
+  } catch (err) {
+    const route = await getActiveDynamicModelsService()?.resolveModelRoute(model);
+    if (route) {
+      providerName = route.apiProtocol || route.provider;
+    } else {
+      throw err;
+    }
+  }
 
   // Renew VT every 60s (half of the 120s image queue VT) to prevent
   // the message from becoming visible while we are still processing.

@@ -63,8 +63,8 @@ export class OpenAIImageProvider implements ImageProvider {
   async generate(params: ImageGenerateParams): Promise<GeneratedImage> {
     const model = params.model.startsWith(MODEL_PREFIX)
       ? params.model.slice(MODEL_PREFIX.length)
-      : "";
-    if (!this.models.some((candidate) => candidate.id === params.model)) {
+      : params.model.replace(/^openai:/, "");
+    if (!model) {
       throw new GenerationError(
         this.name,
         "model_not_found",
