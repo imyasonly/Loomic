@@ -6,6 +6,7 @@ import {
   getAvailableVideoModels,
   resolveVideoProviderName,
 } from "../../generation/providers/registry.js";
+import { getActiveDynamicModelsService } from "../../features/admin/dynamic-models-service.js";
 import { generateVideo } from "../../generation/video-generation.js";
 
 const DEFAULT_MODEL = "wan-video/wan-2.6";
@@ -322,7 +323,34 @@ export function createVideoGenerateTool(deps?: {
   submitVideoJob?: SubmitVideoJobFn;
   availableModels?: AvailableVideoModel[];
 }) {
-  const models = deps?.availableModels ?? getAvailableVideoModels();
+  const dynamicModels = getActiveDynamicModelsService()?.getCachedEnabledCatalog("video") ?? [];
+  const staticMap = new Map(getAvailableVideoModels().map((m) => [m.id, m]));
+  const models: AvailableVideoModel[] =
+    deps?.availableModels ??
+    (dynamicModels.length > 0
+      ? dynamicModels.map((m) => {
+          const reg = staticMap.get(m.id);
+          return (
+            reg ?? {
+              id: m.id,
+              displayName: m.displayName,
+              description: m.description || `${m.displayName} (${m.provider})`,
+              provider: m.provider,
+              capabilities: {
+                textToVideo: true,
+                imageToVideo: true,
+                videoToVideo: false,
+                audio: true,
+              },
+              limits: {
+                maxDuration: 15,
+                maxResolution: "1080p" as const,
+                maxInputImages: 3,
+              },
+            }
+          );
+        })
+      : getAvailableVideoModels());
 
   const modelSummary = models.length
     ? models.map((m) => `${m.displayName} (${m.id})`).join(", ")

@@ -36,7 +36,9 @@ import {
   type LoomicAgentFactory,
   createDefaultModelSpecifier,
   createLoomicDeepAgent,
+  createStreamingChatModelFromRoute,
 } from "./deep-agent.js";
+import { getActiveDynamicModelsService } from "../features/admin/dynamic-models-service.js";
 import type { AgentPersistenceService } from "./persistence/index.js";
 import { adaptDeepAgentStream } from "./stream-adapter.js";
 import { sanitizeErrorForClient } from "../utils/error-sanitizer.js";
@@ -467,6 +469,22 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             userMetadata: {},
           };
 
+          // Enforce manual user model preference if the LLM ignored it
+          const preferredImages =
+            run.imageGenerationPreference?.mode === "manual"
+              ? run.imageGenerationPreference.models
+              : [];
+          const effectiveImageModel =
+            preferredImages.length > 0 && !preferredImages.includes(input.model)
+              ? preferredImages[0]!
+              : input.model;
+          if (effectiveImageModel !== input.model) {
+            console.log(
+              `[runtime] Overriding LLM image model "${input.model}" -> user-selected "${effectiveImageModel}"`,
+            );
+            input.model = effectiveImageModel;
+          }
+
           // ── Tier guard + credit checks (same as HTTP route) ──
           const workspaceId = ws.id;
           let creditsCost = 0;
@@ -658,6 +676,22 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             email: "",
             userMetadata: {},
           };
+
+          // Enforce manual user video model preference if the LLM ignored it
+          const preferredVideos =
+            run.videoGenerationPreference?.mode === "manual"
+              ? run.videoGenerationPreference.models
+              : [];
+          const effectiveVideoModel =
+            preferredVideos.length > 0 && !preferredVideos.includes(input.model)
+              ? preferredVideos[0]!
+              : input.model;
+          if (effectiveVideoModel !== input.model) {
+            console.log(
+              `[runtime] Overriding LLM video model "${input.model}" -> user-selected "${effectiveVideoModel}"`,
+            );
+            input.model = effectiveVideoModel;
+          }
 
           // ── Tier guard + credit checks (same as HTTP route) ──
           const workspaceId = ws.id;
@@ -868,11 +902,30 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       try {
       let agent: LoomicAgent;
       try {
-        const resolvedModel = run.modelOverride
-          ? (run.modelOverride.includes(":")
-            ? run.modelOverride
-            : createDefaultModelSpecifier({ agentModel: run.modelOverride }))
-          : options.model;
+        // Ensure dynamic model catalog cache is warm before constructing agent tools & LLM
+        const dynModelsSvc = getActiveDynamicModelsService();
+        if (dynModelsSvc) {
+          await dynModelsSvc.getEnabledCatalog().catch(() => {});
+        }
+
+        let resolvedModel: BaseLanguageModel | string | undefined;
+        const rawOverride = run.modelOverride?.trim();
+        if (rawOverride && dynModelsSvc) {
+          const llmRoute = await dynModelsSvc.resolveModelRoute(rawOverride);
+          if (llmRoute && (llmRoute.apiKey || llmRoute.baseUrl || llmRoute.upstreamModel)) {
+            console.log(
+              `[runtime] Dynamic LLM route -> model=${llmRoute.upstreamModel ?? llmRoute.modelId} baseUrl=${llmRoute.baseUrl ?? "official"}`,
+            );
+            resolvedModel = createStreamingChatModelFromRoute(llmRoute);
+          }
+        }
+        if (!resolvedModel) {
+          resolvedModel = rawOverride
+            ? (rawOverride.includes(":")
+              ? rawOverride
+              : createDefaultModelSpecifier({ agentModel: rawOverride }))
+            : options.model;
+        }
 
         // Build persistImage closure using the user's Supabase client.
         // Client creation is deferred into the closure so it only runs

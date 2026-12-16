@@ -19,6 +19,7 @@ export type ResolvedModelRoute = {
 
 export type DynamicModelsService = {
   getEnabledCatalog(capability?: "llm" | "image" | "video"): Promise<ModelCatalogItem[]>;
+  getCachedEnabledCatalog(capability?: "llm" | "image" | "video"): ModelCatalogItem[];
   getAllCatalog(): Promise<ModelCatalogItem[]>;
   resolveModelRoute(modelId: string): Promise<ResolvedModelRoute | null>;
   syncRuntimeProviders(): Promise<void>;
@@ -224,6 +225,9 @@ export function createDynamicModelsService(options: {
 
       registerAllProviders(mergedEnv);
       lastProviderSyncAt = Date.now();
+      // Also warm catalog cache so synchronous tool builders & tierGuard have fresh data
+      const items = await loadAllCatalogFromDb();
+      cachedCatalog = { items, expiresAt: Date.now() + CACHE_TTL_MS };
     } catch (err) {
       console.warn("[dynamic-models] Provider sync skipped:", err);
     }
@@ -232,6 +236,11 @@ export function createDynamicModelsService(options: {
   const service: DynamicModelsService = {
     async getEnabledCatalog(capability) {
       const items = await getAllCatalog();
+      const enabled = items.filter((m) => m.isEnabled);
+      return capability ? enabled.filter((m) => m.capability === capability) : enabled;
+    },
+    getCachedEnabledCatalog(capability) {
+      const items = cachedCatalog?.items ?? [];
       const enabled = items.filter((m) => m.isEnabled);
       return capability ? enabled.filter((m) => m.capability === capability) : enabled;
     },

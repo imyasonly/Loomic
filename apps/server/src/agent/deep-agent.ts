@@ -192,6 +192,52 @@ function createStreamingChatModel(specifier: string): BaseLanguageModel {
   }
 }
 
+/**
+ * Build a streaming chat model directly from a resolved dynamic model route
+ * (supports per-model bound credential apiKey + custom relay baseUrl + upstreamModel).
+ */
+export function createStreamingChatModelFromRoute(route: {
+  modelId: string;
+  provider: string;
+  upstreamModel?: string;
+  apiProtocol?: string;
+  apiKey?: string;
+  baseUrl?: string;
+}): BaseLanguageModel {
+  const effectiveModel = route.upstreamModel || route.modelId;
+  const protocol = (route.apiProtocol || route.provider || "openai").toLowerCase();
+
+  if (protocol === "google-genai" || (protocol === "google" && !route.baseUrl)) {
+    return new ChatGoogleGenerativeAI({
+      model: effectiveModel.replace(/^google:/, ""),
+      apiKey: route.apiKey || process.env.GOOGLE_API_KEY!,
+      ...(route.baseUrl ? { baseUrl: route.baseUrl } : {}),
+      streaming: true,
+      thinkingConfig: {
+        includeThoughts: true,
+        thinkingBudget: -1,
+      },
+    });
+  }
+
+  const normalizedBase = route.baseUrl
+    ? route.baseUrl.trim().replace(/\/+$/, "").endsWith("/v1")
+      ? route.baseUrl.trim().replace(/\/+$/, "")
+      : `${route.baseUrl.trim().replace(/\/+$/, "")}/v1`
+    : undefined;
+
+  return new ChatOpenAI({
+    model: effectiveModel.replace(/^openai:/, ""),
+    ...(route.apiKey ? { apiKey: route.apiKey } : {}),
+    ...(normalizedBase ? { configuration: { baseURL: normalizedBase } } : {}),
+    streaming: true,
+    streamUsage: false,
+    ...(effectiveModel.startsWith("gpt-6-") || effectiveModel.startsWith("gpt-6.")
+      ? { useResponsesApi: true }
+      : {}),
+  });
+}
+
 /** Known model-name prefixes that map to Google Gemini. */
 const GOOGLE_MODEL_PREFIXES = ["gemini-"];
 

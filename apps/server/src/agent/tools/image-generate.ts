@@ -4,6 +4,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
 import { generateImage } from "../../generation/image-generation.js";
+import { getActiveDynamicModelsService } from "../../features/admin/dynamic-models-service.js";
 import {
   getAvailableImageModels,
   resolveImageProviderName,
@@ -301,10 +302,20 @@ export async function runImageGenerate(
 export function createImageGenerateTool(deps?: {
   persistImage?: PersistImageFn;
   submitImageJob?: SubmitImageJobFn;
-  /** Override for testing — defaults to querying the provider registry. */
+  /** Override for testing — defaults to querying the dynamic catalog / provider registry. */
   availableModels?: AvailableModel[];
 }) {
-  const models = deps?.availableModels ?? getAvailableImageModels();
+  const dynamicModels = getActiveDynamicModelsService()?.getCachedEnabledCatalog("image") ?? [];
+  const models: AvailableModel[] =
+    deps?.availableModels ??
+    (dynamicModels.length > 0
+      ? dynamicModels.map((m) => ({
+          id: m.id,
+          displayName: m.displayName,
+          description: m.description || `${m.displayName} (${m.provider})`,
+          provider: m.provider,
+        }))
+      : getAvailableImageModels());
 
   const modelSummary = models.length
     ? models.map((m) => `${m.displayName} (${m.id})`).join(", ")

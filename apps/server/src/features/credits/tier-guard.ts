@@ -16,6 +16,15 @@ import {
 } from "@loomic/shared";
 
 import type { AdminSupabaseClient } from "../../supabase/admin.js";
+import { getActiveDynamicModelsService } from "../admin/dynamic-models-service.js";
+
+const PLAN_RANK: Record<string, number> = {
+  free: 0,
+  starter: 1,
+  pro: 2,
+  ultra: 3,
+  business: 4,
+};
 
 // ── Error ────────────────────────────────────────────────────
 
@@ -61,6 +70,19 @@ export function createTierGuard(options: {
 }): TierGuard {
   return {
     checkModelAccess(plan, modelId) {
+      const dynamicItem = getActiveDynamicModelsService()
+        ?.getCachedEnabledCatalog()
+        .find((m) => m.id === modelId);
+      if (dynamicItem) {
+        if ((PLAN_RANK[plan] ?? 0) < (PLAN_RANK[dynamicItem.minPlan] ?? 0)) {
+          throw new TierGuardError(
+            "model_not_accessible",
+            `Your ${plan} plan does not have access to model "${modelId}". Please upgrade your plan.`,
+            403,
+          );
+        }
+        return;
+      }
       if (!canAccessModel(plan, modelId)) {
         throw new TierGuardError(
           "model_not_accessible",
@@ -120,6 +142,12 @@ export function createTierGuard(options: {
     },
 
     calculateCreditCost(modelId, jobType, params) {
+      const dynamicItem = getActiveDynamicModelsService()
+        ?.getCachedEnabledCatalog()
+        .find((m) => m.id === modelId);
+      if (dynamicItem) {
+        return dynamicItem.creditCost;
+      }
       if (jobType === "image_generation") {
         const quality: ImageQualityLevel = params?.quality ?? "hd";
         return getImageCreditCost(modelId, quality);
