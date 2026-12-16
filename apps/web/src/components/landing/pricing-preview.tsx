@@ -1,14 +1,16 @@
 "use client";
 
-import { Check, Sparkles } from "lucide-react";
+import { Check, ExternalLink, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/landing/section-header";
 import { StaggerContainer, scaleUp } from "@/components/landing/motion";
+import { DEFAULT_CREDIT_SHOP_URL } from "@/lib/credits-api";
 
 // ---------------------------------------------------------------------------
-// Pricing plan data
+// Pricing plan data (aligned with 1 CNY = 10 credits & /pricing)
 // Keyframe `landing-border-shift` is defined in globals.css
 // ---------------------------------------------------------------------------
 
@@ -17,54 +19,74 @@ interface PricingPlan {
   badge?: string;
   price: string;
   period: string;
+  subPrice: string;
   features: string[];
   cta: string;
+  href: string;
   highlighted: boolean;
 }
 
 const PLANS: PricingPlan[] = [
   {
-    name: "免费版",
-    price: "¥0",
-    period: "永久免费",
+    name: "Free 免费版",
+    price: "免费",
+    period: "永久体验",
+    subPrice: "每日免费领取体验积分",
     features: [
-      "每月 10 次 AI 生成",
-      "基础设计模板",
-      "单项目空间",
-      "社区支持",
+      "基础生图模型（GPT / Banana）",
+      "最高 1K 分辨率",
+      "3 个项目 · 1 个品牌套件",
+      "随时可兑换积分扩容",
     ],
     cta: "免费开始",
+    href: "/login",
     highlighted: false,
   },
   {
-    name: "专业版",
-    badge: "最受欢迎",
-    price: "¥99",
-    period: "每月",
+    name: "Starter 入门版",
+    price: "99 积分",
+    period: "/ 月",
+    subPrice: "折合 ¥9.9/月 · 年付 990 积分",
     features: [
-      "无限 AI 生成",
-      "全部 AI 模型",
-      "无限项目空间",
-      "品牌工具包",
-      "优先支持",
-      "高清导出",
+      "解锁 Nano Banana Pro 等进阶生图",
+      "支持 MiniMax 视频生成",
+      "10 个项目 · 3 个品牌套件",
+      "个人商用授权",
     ],
-    cta: "升级 Pro",
+    cta: "积分开通 Starter",
+    href: "/pricing",
+    highlighted: false,
+  },
+  {
+    name: "Pro 专业版",
+    badge: "最受欢迎",
+    price: "299 积分",
+    period: "/ 月",
+    subPrice: "折合 ¥29.9/月 · 年付 2,990 积分",
+    features: [
+      "全部生图 + Grok / Seedance 视频模型",
+      "最高 2K 高清分辨率",
+      "4 并发任务 · 50 个项目",
+      "10 个品牌套件 · 完整商业授权",
+    ],
+    cta: "积分开通 Pro",
+    href: "/pricing",
     highlighted: true,
   },
   {
-    name: "团队版",
-    price: "¥299",
-    period: "每月 / 每人",
+    name: "Ultra 旗舰版",
+    badge: "高产出首选",
+    price: "699 积分",
+    period: "/ 月",
+    subPrice: "折合 ¥69.9/月 · 年付 6,990 积分",
     features: [
-      "Pro 全部功能",
-      "团队协作空间",
-      "共享资源库",
-      "管理控制台",
-      "API 接入",
-      "专属客户经理",
+      "解锁 Seedance 2.5 旗舰视频模型",
+      "最高 4K 超清分辨率",
+      "8 并发任务 · 200 个项目",
+      "30 个品牌套件 · 优先支持",
     ],
-    cta: "联系我们",
+    cta: "积分开通 Ultra",
+    href: "/pricing",
     highlighted: false,
   },
 ];
@@ -114,12 +136,13 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
 
       {/* Price */}
       <div className="mt-4">
-        <span className="text-4xl font-bold text-foreground tabular-nums">
+        <span className="text-3xl font-bold text-foreground tabular-nums">
           {plan.price}
         </span>
-        <span className="ml-2 text-sm text-muted-foreground">
+        <span className="ml-1.5 text-sm text-muted-foreground">
           {plan.period}
         </span>
+        <p className="mt-1.5 text-xs text-muted-foreground">{plan.subPrice}</p>
       </div>
 
       {/* Features */}
@@ -145,9 +168,10 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
       {/* CTA */}
       <div className="mt-8">
         {plan.highlighted ? (
-          <button
+          <Link
+            href={plan.href}
             className={cn(
-              "w-full rounded-lg py-2.5 text-sm font-medium transition-all duration-200",
+              "block w-full rounded-lg py-2.5 text-center text-sm font-medium transition-all duration-200",
               "hover:scale-[1.02] active:scale-[0.98]",
             )}
             style={{
@@ -156,11 +180,13 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
             }}
           >
             {plan.cta}
-          </button>
+          </Link>
         ) : (
-          <Button variant="outline" className="w-full">
-            {plan.cta}
-          </Button>
+          <Link href={plan.href} className="block w-full">
+            <Button variant="outline" className="w-full cursor-pointer">
+              {plan.cta}
+            </Button>
+          </Link>
         )}
       </div>
     </motion.div>
@@ -184,19 +210,37 @@ export function PricingPreview() {
         }}
       />
 
-      <div className="relative max-w-5xl mx-auto px-4">
+      <div className="relative max-w-6xl mx-auto px-4">
         <div className="mb-14 md:mb-20">
           <SectionHeader
             title="选择你的计划"
-            subtitle="灵活定价，按需选择"
+            subtitle="积分开通会员，生图生视频按需扣费（¥1 = 10 积分）"
           />
         </div>
 
-        <StaggerContainer className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8 items-start">
+        <StaggerContainer className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-6 items-stretch">
           {PLANS.map((plan) => (
             <PricingCard key={plan.name} plan={plan} />
           ))}
         </StaggerContainer>
+
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-4 text-sm">
+          <Link
+            href="/pricing"
+            className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          >
+            查看完整功能对比与常见问题 →
+          </Link>
+          <a
+            href={DEFAULT_CREDIT_SHOP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-foreground font-medium hover:underline underline-offset-4"
+          >
+            <ExternalLink className="size-3.5" />
+            前往 16688 购买积分兑换码
+          </a>
+        </div>
       </div>
     </section>
   );
