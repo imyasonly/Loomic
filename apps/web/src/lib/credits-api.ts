@@ -116,10 +116,10 @@ export async function fetchPurchaseConfig(): Promise<PurchaseConfigResponse> {
     return {
       shopUrl: DEFAULT_CREDIT_SHOP_URL,
       planCreditPrices: {
-        starter: { monthly: 990, yearly: 9900 },
-        pro: { monthly: 2990, yearly: 29900 },
-        ultra: { monthly: 6990, yearly: 69900 },
-        business: { monthly: 19900, yearly: 199000 },
+        starter: { monthly: 99, yearly: 990 },
+        pro: { monthly: 299, yearly: 2990 },
+        ultra: { monthly: 699, yearly: 6990 },
+        business: { monthly: 1990, yearly: 19900 },
       },
     };
   }

@@ -713,14 +713,41 @@ export async function registerAdminModelsJobsSystemRoutes(
                 ? "custom"
                 : String(cred.provider || "openai");
 
+        // Auto-estimate credit cost at 1 CNY = 10 credits (~30% healthy margin over C2P gateway)
+        const estimatedCost = isVideo
+          ? lower.includes("seedance-2.5")
+            ? 650
+            : lower.includes("seedance-2.0")
+              ? 300
+              : lower.includes("minimax-h3-cheap")
+                ? 180
+                : lower.includes("grok-imagine-video-1.5")
+                  ? 110
+                  : lower.includes("grok-imagine-video")
+                    ? 80
+                    : 75
+          : isImage
+            ? lower.includes("seedream-v5.5") || lower.includes("seedream-v5-pro")
+              ? 18
+              : lower.includes("nano-banana-pro")
+                ? 15
+                : lower.includes("nano-banana") || lower.includes("sunburst")
+                  ? 12
+                  : lower.includes("flare") || lower.includes("grok-imagine-image-2.0") || lower.includes("grok-imagine-image-quality")
+                    ? 10
+                    : lower.includes("seedream-v5-lite")
+                      ? 6
+                      : 8
+            : 0;
+
         return {
           id,
           capability,
           provider,
           display_name: id,
           description: `${cred.label} 渠道模型`,
-          credit_cost: isVideo ? 50 : isImage ? 10 : 0,
-          min_plan: "free",
+          credit_cost: estimatedCost,
+          min_plan: isVideo ? "pro" : isImage && estimatedCost >= 12 ? "starter" : "free",
           is_enabled: true,
           is_featured: false,
           sort_order: (idx + 1) * 10,

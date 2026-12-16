@@ -25,14 +25,16 @@ import type { RequestAuthenticator } from "../supabase/user.js";
 
 const DEFAULT_SHOP_URL = "https://www.16688.com.cn/shop/S222998";
 
+// Pricing aligned with 1 CNY = 10 credits (membership unlocks tiers/resolutions/concurrency;
+// actual generations consume credits per call with ~30% margin over gateway cost).
 const DEFAULT_PLAN_CREDIT_PRICES: Record<
   Exclude<SubscriptionPlan, "free">,
   { monthly: number; yearly: number }
 > = {
-  starter: { monthly: 990, yearly: 9900 },
-  pro: { monthly: 2990, yearly: 29900 },
-  ultra: { monthly: 6990, yearly: 69900 },
-  business: { monthly: 19900, yearly: 199000 },
+  starter: { monthly: 99, yearly: 990 },
+  pro: { monthly: 299, yearly: 2990 },
+  ultra: { monthly: 699, yearly: 6990 },
+  business: { monthly: 1990, yearly: 19900 },
 };
 
 async function loadPurchaseConfig(getAdminClient?: () => AdminSupabaseClient) {

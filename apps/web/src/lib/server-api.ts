@@ -432,10 +432,12 @@ export type ImageModelInfo = {
   minTier?: string;
 };
 
-export async function fetchImageModels(): Promise<{
+export async function fetchImageModels(accessToken?: string): Promise<{
   models: ImageModelInfo[];
 }> {
-  const response = await fetch(`${getServerBaseUrl()}/api/image-models`);
+  const response = await fetch(`${getServerBaseUrl()}/api/image-models`, {
+    ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
+  });
   if (!response.ok) {
     throw new Error(`Failed to fetch image models: ${response.status}`);
   }
@@ -477,10 +479,12 @@ export type VideoModelInfo = {
   };
 };
 
-export async function fetchVideoModels(): Promise<{
+export async function fetchVideoModels(accessToken?: string): Promise<{
   models: VideoModelInfo[];
 }> {
-  const response = await fetch(`${getServerBaseUrl()}/api/video-models`);
+  const response = await fetch(`${getServerBaseUrl()}/api/video-models`, {
+    ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
+  });
   if (!response.ok) {
     throw new Error(`Failed to fetch video models: ${response.status}`);
   }

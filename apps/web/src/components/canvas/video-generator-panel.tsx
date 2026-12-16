@@ -79,7 +79,7 @@ export function VideoGeneratorPanel({
   // Fetch available models with error logging
   useEffect(() => {
     let cancelled = false;
-    fetchVideoModels()
+    fetchVideoModels(accessToken)
       .then((r) => {
         if (cancelled) return;
         setModels(r.models);
@@ -565,8 +565,20 @@ export function VideoGeneratorPanel({
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => handleModelChange(m.id)}
-                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted ${m.id === model ? "bg-muted" : ""} ${m.accessible === false ? "opacity-60" : ""}`}
+                    aria-disabled={m.accessible === false}
+                    onClick={() => {
+                      if (m.accessible === false) {
+                        setError(`「${m.displayName}」需要 ${(m.minTier ?? "PRO").toUpperCase()} 及以上会员才能使用，请前往定价页升级。`);
+                        setShowModelDropdown(false);
+                        return;
+                      }
+                      handleModelChange(m.id);
+                    }}
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors ${
+                      m.accessible === false
+                        ? "cursor-not-allowed opacity-55 hover:bg-muted/50"
+                        : `hover:bg-muted ${m.id === model ? "bg-muted" : ""}`
+                    }`}
                   >
                     {m.iconUrl && (
                       <img

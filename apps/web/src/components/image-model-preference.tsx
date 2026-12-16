@@ -2,11 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { Lock, Zap } from "lucide-react";
 
 import type { ImageModelInfo } from "../lib/server-api";
 import type { VideoModelInfo } from "../lib/server-api";
 import { fetchImageModels, fetchVideoModels } from "../lib/server-api";
+import { useAuth } from "../lib/auth-context";
 import { useImageModelPreference } from "../hooks/use-image-model-preference";
 import { useVideoModelPreference } from "../hooks/use-video-model-preference";
 
@@ -19,23 +21,29 @@ export function ImageModelPreferencePopover({
   onClose: () => void;
   anchorRef: React.RefObject<HTMLElement | null>;
 }) {
+  const { session } = useAuth();
   const { preference, setMode, toggleModel } = useImageModelPreference();
   const [models, setModels] = useState<ImageModelInfo[]>([]);
   const [activeTab, setActiveTab] = useState<"image" | "video">("image");
   const videoPreference = useVideoModelPreference();
   const [videoModels, setVideoModels] = useState<VideoModelInfo[]>([]);
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; above: boolean } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    fetchImageModels()
+    if (!open) {
+      setLockedNotice(null);
+      return;
+    }
+    const token = session?.access_token;
+    fetchImageModels(token)
       .then((data) => setModels(data.models))
       .catch(() => {});
-    fetchVideoModels()
+    fetchVideoModels(token)
       .then((data) => setVideoModels(data.models))
       .catch(() => {});
-  }, [open]);
+  }, [open, session?.access_token]);
 
   // Calculate position — auto-detect direction based on available space
   useLayoutEffect(() => {
@@ -149,17 +157,44 @@ export function ImageModelPreferencePopover({
           </span>
         </div>
 
+        {lockedNotice && (
+          <div className="mx-3 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+            <span>{lockedNotice}</span>
+            <Link
+              href="/pricing"
+              onClick={onClose}
+              className="shrink-0 font-semibold underline underline-offset-2"
+            >
+              去升级
+            </Link>
+          </div>
+        )}
+
         {/* Model list */}
         <div className="scrollbar-hidden max-h-[300px] space-y-0.5 overflow-y-auto px-1">
           {currentModels.map((m) => {
-            const selected = currentPreference.models.includes(m.id);
+            const isLocked = m.accessible === false;
+            const selected = !isLocked && currentPreference.models.includes(m.id);
             return (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => currentToggleModel(m.id)}
+                aria-disabled={isLocked}
+                onClick={() => {
+                  if (isLocked) {
+                    const needTier = (m.minTier ?? "PRO").toUpperCase();
+                    setLockedNotice(`「${m.displayName}」需要 ${needTier} 及以上会员才可选用`);
+                    return;
+                  }
+                  setLockedNotice(null);
+                  currentToggleModel(m.id);
+                }}
                 className={`group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors ${
-                  selected ? "bg-accent/10 hover:bg-accent/15" : "hover:bg-muted"
+                  isLocked
+                    ? "cursor-not-allowed opacity-55 hover:bg-muted/50"
+                    : selected
+                      ? "bg-accent/10 hover:bg-accent/15"
+                      : "hover:bg-muted"
                 }`}
               >
                 {m.iconUrl && (
