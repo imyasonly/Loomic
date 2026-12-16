@@ -230,27 +230,27 @@ export default function HomePage() {
         <motion.div
           variants={fadeUp}
           custom={0}
-          className="mb-3 flex items-center gap-2 md:mb-4"
+          className="mb-3 flex items-center gap-2.5 md:mb-4"
         >
-          <LoomicLogo className="size-7 text-foreground md:size-8" />
-          <span className="text-lg font-semibold text-foreground md:text-xl">
-            Loomic
+          <LoomicLogo className="size-8 md:size-9" />
+          <span className="text-lg font-semibold tracking-tight text-foreground md:text-xl">
+            RiffWave <span className="font-normal text-muted-foreground">Studio</span>
           </span>
         </motion.div>
 
         <motion.h1
           variants={fadeUp}
           custom={1}
-          className="mb-1.5 text-xl font-bold text-foreground sm:text-2xl md:mb-2"
+          className="mb-1.5 text-xl font-bold tracking-tight text-foreground sm:text-2xl md:mb-2"
         >
-          让创意设计更简单
+          灵感即兴，画布无界
         </motion.h1>
         <motion.p
           variants={fadeUp}
           custom={2}
           className="mb-6 text-sm text-muted-foreground sm:text-base md:mb-8"
         >
-          你的 AI 设计助手，从想法到作品
+          即浪工坊 · 面向创作者的无限画布 AI 视觉工作台
         </motion.p>
 
         {/* Prompt input */}
