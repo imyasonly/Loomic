@@ -14,7 +14,7 @@ COPY apps/server/package.json apps/server/
 COPY packages/shared/package.json packages/shared/
 COPY packages/config/package.json packages/config/
 
-RUN pnpm install --frozen-lockfile --ignore-scripts
+RUN pnpm install --no-frozen-lockfile --ignore-scripts
 
 # ── Stage 2: Build shared packages & prepare runtime ──────────────
 FROM node:22-slim AS builder

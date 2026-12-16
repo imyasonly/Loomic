@@ -12,7 +12,9 @@ if (process.env.GLOBAL_AGENT_HTTP_PROXY) {
 
 import { randomUUID } from "node:crypto";
 import { loadServerEnv } from "./config/env.js";
-import { createPgmqClient, type PgmqMessage } from "./queue/pgmq-client.js";
+import { createDynamicModelsService } from "./features/admin/dynamic-models-service.js";
+import { createRedisQueueClient } from "./infra/redis-queue.js";
+import type { PgmqMessage } from "./queue/pgmq-client.js";
 import { createJobService } from "./features/jobs/job-service.js";
 import { createCreditService, type CreditService } from "./features/credits/credit-service.js";
 import { getExecutor, type ExecutorContext } from "./features/jobs/job-executor.js";
@@ -44,15 +46,20 @@ const VT_BY_QUEUE: Record<string, number> = {
 async function main() {
   const env = loadServerEnv();
 
-  if (!env.supabaseDbUrl) {
-    console.error("SUPABASE_DB_URL is required for worker process.");
+  if (!env.redisHost) {
+    console.error("REDIS_HOST is required for worker process.");
     process.exit(1);
   }
 
   // Register all generation providers (shared with app.ts)
   registerAllProviders(env);
 
-  const pgmq = createPgmqClient(env.supabaseDbUrl);
+  const pgmq = createRedisQueueClient({
+    host: env.redisHost,
+    port: env.redisPort ?? 6379,
+    password: env.redisPassword,
+    db: env.redisDb ?? 2,
+  });
   const createUserClient = createUserSupabaseClientFactory(env);
 
   let adminClient: ReturnType<typeof createAdminSupabaseClient> | undefined;
@@ -63,6 +70,12 @@ async function main() {
 
   const jobService = createJobService({ createUserClient, getAdminClient, pgmq });
   const creditService = createCreditService({ getAdminClient });
+  const dynamicModels = createDynamicModelsService({ getAdminClient, env });
+  await dynamicModels.syncRuntimeProviders();
+  const providerSyncTimer = setInterval(() => {
+    void dynamicModels.syncRuntimeProviders();
+  }, 60_000);
+  providerSyncTimer.unref();
 
   // Base context — per-message fields (queue, msgId, renewVt) are added in processMessage
   const baseCtx = {

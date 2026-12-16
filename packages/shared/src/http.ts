@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import {
+  adminPermissionSchema,
+  globalAnnouncementSchema,
+  platformRoleSchema,
+} from "./admin-contracts.js";
+import {
   assetObjectSchema,
   canvasContentSchema,
   canvasDetailSchema,
@@ -43,6 +48,9 @@ export const viewerResponseSchema = z.object({
   workspace: workspaceSummarySchema,
   membership: workspaceMembershipSchema,
   credits: viewerCreditsSchema.optional(),
+  platformRole: platformRoleSchema.optional(),
+  permissions: z.array(adminPermissionSchema).optional(),
+  announcement: globalAnnouncementSchema.optional(),
 });
 
 export const projectListResponseSchema = z.object({

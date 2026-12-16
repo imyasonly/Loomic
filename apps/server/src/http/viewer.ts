@@ -4,18 +4,24 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   PLAN_CONFIGS,
   applicationErrorResponseSchema,
+  globalAnnouncementSchema,
   profileUpdateRequestSchema,
   profileUpdateResponseSchema,
   unauthenticatedErrorResponseSchema,
   viewerResponseSchema,
+  type AdminPermission,
+  type GlobalAnnouncement,
+  type PlatformRole,
   type SubscriptionPlan,
 } from "@loomic/shared";
 
+import { resolveUserPlatformRole } from "../features/admin/admin-auth.js";
 import {
   BootstrapError,
   type ViewerService,
 } from "../features/bootstrap/ensure-user-foundation.js";
 import type { CreditService } from "../features/credits/credit-service.js";
+import type { AdminSupabaseClient } from "../supabase/admin.js";
 import type {
   RequestAuthenticator,
   UserSupabaseClient,
@@ -25,8 +31,10 @@ export async function registerViewerRoutes(
   app: FastifyInstance,
   options: {
     auth: RequestAuthenticator;
+    bootstrapAdminEmails?: readonly string[] | undefined;
     createUserClient: (accessToken: string) => UserSupabaseClient;
     creditService?: CreditService;
+    getAdminClient?: () => AdminSupabaseClient;
     viewerService: ViewerService;
   },
 ) {
@@ -81,9 +89,56 @@ export async function registerViewerRoutes(
         }
       }
 
-      return reply
-        .code(200)
-        .send(viewerResponseSchema.parse({ ...viewer, credits }));
+      let platformRole: PlatformRole = "user";
+      let permissions: AdminPermission[] = [];
+      let announcement: GlobalAnnouncement | undefined;
+
+      if (options.getAdminClient) {
+        try {
+          const adminClient = options.getAdminClient();
+          const roleRes = await resolveUserPlatformRole(
+            adminClient,
+            user,
+            options.bootstrapAdminEmails,
+          );
+          platformRole = roleRes.role;
+          permissions = roleRes.permissions;
+
+          // Update last_seen_at & fetch global announcement in parallel (non-fatal)
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const db = adminClient as any;
+          const [, annRes] = await Promise.all([
+            db
+              .from("profiles")
+              .update({ last_seen_at: new Date().toISOString() })
+              .eq("id", user.id),
+            db
+              .from("system_settings")
+              .select("value")
+              .eq("key", "global_announcement")
+              .maybeSingle(),
+          ]);
+
+          if (annRes?.data?.value) {
+            const parsedAnn = globalAnnouncementSchema.safeParse(annRes.data.value);
+            if (parsedAnn.success) {
+              announcement = parsedAnn.data;
+            }
+          }
+        } catch {
+          // Non-fatal — viewer still works even before admin migration is applied
+        }
+      }
+
+      return reply.code(200).send(
+        viewerResponseSchema.parse({
+          ...viewer,
+          credits,
+          platformRole,
+          permissions,
+          announcement,
+        }),
+      );
     } catch (error) {
       return sendApplicationError(
         error,

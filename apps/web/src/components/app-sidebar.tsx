@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { LoomicLogo } from "@/components/icons/loomic-logo";
 import { CreditBalance } from "@/components/credits/credit-balance";
+import { usePlatformRole } from "@/hooks/use-platform-role";
 import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 
@@ -54,6 +55,13 @@ const SETTINGS_ITEM: NavItem = {
   label: "Settings",
   viewBox: 20,
   icon: "M10 1.667a5 5 0 0 1 2.525 9.313c3.355 1.035 5.844 4.047 6.03 7.37.013.22-.167.4-.388.4h-.5a.423.423 0 0 1-.414-.4C17.02 14.982 13.88 11.9 10 11.9s-7.02 3.082-7.252 6.45a.423.423 0 0 1-.414.4h-.501c-.22 0-.4-.18-.389-.4.187-3.323 2.675-6.333 6.029-7.369A5 5 0 0 1 10 1.667m0 1.3a3.7 3.7 0 1 0 .001 7.401A3.7 3.7 0 0 0 10 2.967",
+};
+
+const ADMIN_ITEM: NavItem = {
+  href: "/admin",
+  label: "运营管理台",
+  viewBox: 24,
+  icon: "M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.06 13.54L7.4 12l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41-5.64 5.66z",
 };
 
 // ---------------------------------------------------------------------------
@@ -183,6 +191,7 @@ export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { signOut } = useAuth();
+  const { isAdmin } = usePlatformRole();
 
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
@@ -199,7 +208,7 @@ export function AppSidebar() {
         {/* Logo */}
         <Link
           href="/home"
-          title="Loomic"
+          title="RiffWave Studio · 即浪工坊"
           className="mb-1 flex h-9 w-9 items-center justify-center"
         >
           <motion.div
@@ -225,6 +234,14 @@ export function AppSidebar() {
 
         {/* Credits balance */}
         <CreditBalance />
+
+        {/* Admin Console entry — visible ONLY to authorized platform roles */}
+        {isAdmin && (
+          <NavButton
+            item={ADMIN_ITEM}
+            active={isActive(ADMIN_ITEM.href)}
+          />
+        )}
 
         {/* Settings / Profile */}
         <NavButton

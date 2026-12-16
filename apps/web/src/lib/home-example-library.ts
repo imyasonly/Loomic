@@ -1,8 +1,8 @@
 import type { Database } from "@loomic/shared";
 
+import { getServerBaseUrl } from "./env";
 import type { HomeExampleCategory, InputMention } from "./home-example-seeds";
 import { homeExampleSeedCategories } from "./home-example-seeds";
-import { getSupabaseBrowserClient } from "./supabase-browser";
 
 type HomeExampleCategoryRow =
   Database["public"]["Tables"]["home_example_categories"]["Row"];
@@ -35,39 +35,26 @@ export function mapHomeExampleRows(
         .map((example) => ({
           title: example.title,
           prompt: example.prompt,
-          previewImages: example.image_urls,
-          inputMentions: (Array.isArray(example.input_mentions) ? example.input_mentions : []) as InputMention[],
+          previewImages: Array.isArray(example.image_urls) ? example.image_urls : [],
+          inputMentions: (Array.isArray(example.input_mentions)
+            ? example.input_mentions
+            : []) as InputMention[],
         })),
     }));
 }
 
 export async function loadHomeExampleCategories(): Promise<HomeExampleCategory[]> {
-  const supabase = getSupabaseBrowserClient();
-
-  const [categoriesResult, examplesResult] = await Promise.all([
-    supabase
-      .from("home_example_categories")
-      .select("key, label, data_type, accent, sort_order, is_active, created_at, updated_at")
-      .eq("is_active", true)
-      .order("sort_order", { ascending: true }),
-    supabase
-      .from("home_example_examples")
-      .select("id, category_key, title, prompt, image_urls, input_mentions, sort_order, is_active, created_at, updated_at")
-      .eq("is_active", true)
-      .order("sort_order", { ascending: true }),
-  ]);
-
-  if (categoriesResult.error) {
-    throw categoriesResult.error;
+  try {
+    const res = await fetch(`${getServerBaseUrl()}/api/home/examples`);
+    if (!res.ok) return homeExampleSeedCategories;
+    const data = (await res.json()) as {
+      categories?: HomeExampleCategoryRow[];
+      examples?: HomeExampleExampleRow[];
+    };
+    const mapped = mapHomeExampleRows(data.categories ?? [], data.examples ?? []);
+    const hasAnyExample = mapped.some((c) => c.examples.length > 0);
+    return hasAnyExample ? mapped : homeExampleSeedCategories;
+  } catch {
+    return homeExampleSeedCategories;
   }
-
-  if (examplesResult.error) {
-    throw examplesResult.error;
-  }
-
-  const categories = categoriesResult.data ?? [];
-  const examples = examplesResult.data ?? [];
-  const mapped = mapHomeExampleRows(categories, examples);
-
-  return mapped.length > 0 ? mapped : homeExampleSeedCategories;
 }

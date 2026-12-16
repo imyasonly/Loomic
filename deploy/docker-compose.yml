@@ -1,0 +1,77 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  studio-server:
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+    container_name: riffwave-studio-server
+    restart: unless-stopped
+    mem_limit: 640m
+    logging: *default-logging
+    env_file:
+      - .env
+    environment:
+      SERVICE_MODE: api
+      LOOMIC_SERVER_PORT: 3001
+      LOOMIC_SKILLS_ROOT: /opt/loomic/skills
+    ports:
+      - "127.0.0.1:3101:3001"
+    volumes:
+      - studio_uploads:/app/uploads
+    networks:
+      - default
+      - riffwave_shared
+
+  studio-worker:
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+    container_name: riffwave-studio-worker
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *default-logging
+    env_file:
+      - .env
+    environment:
+      SERVICE_MODE: worker
+      WORKER_ID: studio-w1
+      WORKER_IMAGE_CONCURRENCY: 2
+      WORKER_VIDEO_CONCURRENCY: 1
+      LOOMIC_SKILLS_ROOT: /opt/loomic/skills
+    volumes:
+      - studio_uploads:/app/uploads
+    networks:
+      - default
+      - riffwave_shared
+
+  studio-web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_SERVER_BASE_URL: ${NEXT_PUBLIC_SERVER_BASE_URL:-https://studio.riffwave.top}
+    container_name: riffwave-studio-web
+    restart: unless-stopped
+    mem_limit: 96m
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:3100:80"
+    depends_on:
+      - studio-server
+    networks:
+      - default
+
+volumes:
+  studio_uploads:
+
+networks:
+  # 复用 /opt/riffwave/deploy 的默认 Docker 网络，直接通过容器名连接 rock-mysql 和 rock-redis
+  # 部署前可用 `docker network ls` 确认网络名（默认为 deploy_default）
+  riffwave_shared:
+    external: true
+    name: ${SHARED_DOCKER_NETWORK:-deploy_default}

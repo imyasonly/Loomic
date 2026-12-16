@@ -29,18 +29,44 @@ export function AuthShell({
 }: AuthShellProps) {
   return (
     <div className="flex min-h-screen bg-background">
-      <div className="relative hidden overflow-hidden bg-black px-16 text-white lg:flex lg:w-1/2 lg:flex-col lg:justify-center">
-        <div className="pointer-events-none absolute -left-1/4 -top-1/4 h-[80%] w-[80%] rounded-full bg-white/[0.03] blur-[100px]" />
+      <div
+        className="relative hidden overflow-hidden bg-[#0A0D14] px-16 text-white lg:flex lg:w-1/2 lg:flex-col lg:justify-center"
+        style={{
+          backgroundImage:
+            "radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px)",
+          backgroundSize: "24px 24px",
+        }}
+      >
+        <div
+          className="pointer-events-none absolute -left-1/4 -top-1/4 h-[80%] w-[80%] rounded-full blur-[120px]"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(59, 130, 246, 0.14) 0%, rgba(115, 102, 255, 0.06) 50%, transparent 75%)",
+          }}
+        />
 
         <motion.div initial="hidden" animate="visible" className="relative z-10">
           <motion.div
             variants={fadeUp}
             custom={0}
-            className="mb-4 flex items-center gap-4"
+            className="mb-6 flex items-center gap-4"
           >
             <LoomicLogoInverted className="size-14" />
-            <h1 className="text-4xl font-bold tracking-tight">Loomic</h1>
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight">RIFFWAVE</h1>
+              <p className="text-xs font-medium tracking-[0.26em] text-cyan-400">
+                STUDIO · 即浪工坊
+              </p>
+            </div>
           </motion.div>
+
+          <motion.p
+            variants={fadeUp}
+            custom={0.5}
+            className="mb-3 text-xs font-medium uppercase tracking-[0.2em] text-slate-400"
+          >
+            Riff on ideas. Create in flow.
+          </motion.p>
 
           <motion.p variants={fadeUp} custom={1} className="mb-3 text-3xl font-semibold tracking-tight">
             {title}

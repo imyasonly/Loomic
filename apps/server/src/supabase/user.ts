@@ -1,12 +1,15 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { FastifyRequest } from "fastify";
-import { importJWK, jwtVerify } from "jose";
-
-import type { Database } from "@loomic/shared";
 
 import type { ServerEnv } from "../config/env.js";
+import { verifyAccessToken } from "../infra/jwt-auth.js";
+import {
+  createMySqlCompatClient,
+  type MySqlCompatClient,
+} from "../infra/mysql-client.js";
+import { getMySqlPool } from "../infra/mysql-pool.js";
+import { createR2StorageAdapter } from "../infra/r2-storage.js";
 
-export type UserSupabaseClient = SupabaseClient<Database>;
+export type UserSupabaseClient = MySqlCompatClient;
 
 export type AuthenticatedUser = {
   accessToken: string;
@@ -21,10 +24,7 @@ export type RequestAuthenticator = {
   ): Promise<AuthenticatedUser | null>;
 };
 
-// --- In-memory auth cache (keyed by token, TTL 5 min) ---
-
-const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
-
+const AUTH_CACHE_TTL_MS = 60 * 1000;
 type CachedAuth = { user: AuthenticatedUser; expiresAt: number };
 const authCache = new Map<string, CachedAuth>();
 
@@ -40,8 +40,6 @@ function getCachedAuth(token: string): AuthenticatedUser | null {
 
 function setCachedAuth(token: string, user: AuthenticatedUser): void {
   authCache.set(token, { user, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
-
-  // Lazy eviction: remove expired entries when cache grows large
   if (authCache.size > 500) {
     const now = Date.now();
     for (const [key, val] of authCache) {
@@ -50,140 +48,128 @@ function setCachedAuth(token: string, user: AuthenticatedUser): void {
   }
 }
 
-// --- Authenticator factory ---
-
-// Parse JWK JSON string into a CryptoKey at startup (async init)
-let jwtPublicKeyPromise: Promise<Awaited<ReturnType<typeof importJWK>> | Uint8Array> | null = null;
-
-function initJwtKey(
-  env: Pick<ServerEnv, "supabaseJwtSecret">,
-): Promise<Awaited<ReturnType<typeof importJWK>> | Uint8Array> | null {
-  if (!env.supabaseJwtSecret) return null;
-
-  try {
-    const jwk = JSON.parse(env.supabaseJwtSecret);
-    return importJWK(jwk, jwk.alg ?? "ES256");
-  } catch {
-    // Not a JWK JSON — treat as HMAC symmetric secret
-    return Promise.resolve(new TextEncoder().encode(env.supabaseJwtSecret));
-  }
-}
-
 export function createSupabaseRequestAuthenticator(
-  env: Pick<ServerEnv, "supabaseAnonKey" | "supabaseJwtSecret" | "supabaseUrl">,
+  env: Pick<
+    ServerEnv,
+    | "jwtSecret"
+    | "mysqlHost"
+    | "mysqlPort"
+    | "mysqlUser"
+    | "mysqlPassword"
+    | "mysqlDatabase"
+  >,
 ): RequestAuthenticator {
-  jwtPublicKeyPromise = initJwtKey(env);
-
-  // Fallback: remote verification when JWT key is not configured
-  const createUserClient = jwtPublicKeyPromise
-    ? null
-    : createUserSupabaseClientFactory(env);
+  const secret = env.jwtSecret ?? "riffwave-dev-jwt-secret-change-me";
 
   return {
     async authenticate(request) {
       const accessToken = readBearerToken(request.headers.authorization);
       if (!accessToken) return null;
 
-      // 1. Check cache first
       const cached = getCachedAuth(accessToken);
       if (cached) return cached;
 
-      // 2. Local JWT verification (preferred)
-      if (jwtPublicKeyPromise) {
-        try {
-          const key = await jwtPublicKeyPromise;
-          const { payload } = await jwtVerify(accessToken, key, {
-            audience: "authenticated",
-          });
+      const verified = await verifyAccessToken(accessToken, secret);
+      if (!verified) return null;
 
-          const userId = payload.sub;
-          const email =
-            typeof payload.email === "string" ? payload.email : null;
+      if (env.mysqlHost && env.mysqlUser && env.mysqlDatabase) {
+        const pool = getMySqlPool({
+          host: env.mysqlHost,
+          port: env.mysqlPort ?? 3306,
+          user: env.mysqlUser,
+          password: env.mysqlPassword ?? "",
+          database: env.mysqlDatabase,
+        });
+        const [rows] = (await pool.query(
+          `SELECT \`status\` FROM \`profiles\` WHERE \`id\` = ? LIMIT 1`,
+          [verified.id],
+        )) as [Array<{ status?: string }>, unknown];
 
-          if (!userId || !email) return null;
-
-          const user: AuthenticatedUser = {
-            accessToken,
-            email,
-            id: userId,
-            userMetadata: isRecord(payload.user_metadata)
-              ? (payload.user_metadata as Record<string, unknown>)
-              : {},
-          };
-
-          setCachedAuth(accessToken, user);
-          return user;
-        } catch {
-          // Invalid / expired token
+        if (rows[0]?.status === "suspended") {
           return null;
         }
       }
 
-      // 3. Fallback: remote auth.getUser()
-      if (createUserClient) {
-        const client = createUserClient(accessToken);
-        const { data, error } = await client.auth.getUser();
-
-        if (error || !data.user || !data.user.email) return null;
-
-        const user: AuthenticatedUser = {
-          accessToken,
-          email: data.user.email,
-          id: data.user.id,
-          userMetadata: isRecord(data.user.user_metadata)
-            ? data.user.user_metadata
-            : {},
-        };
-
-        setCachedAuth(accessToken, user);
-        return user;
-      }
-
-      return null;
+      const user: AuthenticatedUser = {
+        accessToken,
+        email: verified.email,
+        id: verified.id,
+        userMetadata: verified.userMetadata,
+      };
+      setCachedAuth(accessToken, user);
+      return user;
     },
   };
 }
 
 export function createUserSupabaseClientFactory(
-  env: Pick<ServerEnv, "supabaseAnonKey" | "supabaseUrl">,
+  env: Pick<
+    ServerEnv,
+    | "mysqlHost"
+    | "mysqlPort"
+    | "mysqlUser"
+    | "mysqlPassword"
+    | "mysqlDatabase"
+    | "s3Endpoint"
+    | "s3Region"
+    | "s3Bucket"
+    | "s3AccessKey"
+    | "s3SecretKey"
+    | "s3PublicBaseUrl"
+    | "s3KeyPrefix"
+    | "s3PathStyle"
+    | "localUploadDir"
+    | "webOrigin"
+  >,
 ) {
   return (accessToken: string): UserSupabaseClient => {
-    if (!env.supabaseUrl || !env.supabaseAnonKey) {
-      throw new Error(
-        "SUPABASE_URL and SUPABASE_ANON_KEY are required for user-scoped Supabase access.",
-      );
+    if (!env.mysqlHost || !env.mysqlUser || !env.mysqlDatabase) {
+      throw new Error("MYSQL_HOST, MYSQL_USER, and MYSQL_DATABASE are required.");
     }
 
-    return createClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-      global: {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      },
+    const pool = getMySqlPool({
+      host: env.mysqlHost,
+      port: env.mysqlPort ?? 3306,
+      user: env.mysqlUser,
+      password: env.mysqlPassword ?? "",
+      database: env.mysqlDatabase,
     });
+
+    const storage = createR2StorageAdapter({
+      endpoint: env.s3Endpoint,
+      region: env.s3Region,
+      bucket: env.s3Bucket,
+      accessKeyId: env.s3AccessKey,
+      secretAccessKey: env.s3SecretKey,
+      publicBaseUrl: env.s3PublicBaseUrl,
+      keyPrefix: env.s3KeyPrefix,
+      forcePathStyle: env.s3PathStyle,
+      localUploadDir: env.localUploadDir,
+      webOrigin: env.webOrigin,
+    });
+
+    let actorUserId: string | undefined;
+    try {
+      const parts = accessToken.split(".");
+      if (parts.length === 3) {
+        const decoded = JSON.parse(
+          Buffer.from(parts[1]!, "base64url").toString("utf8"),
+        ) as { sub?: string };
+        actorUserId = decoded.sub;
+      }
+    } catch {
+      // ignore
+    }
+
+    return createMySqlCompatClient({ pool, storage, actorUserId });
   };
 }
 
 function readBearerToken(
   authorizationHeader: string | string[] | undefined,
 ): string | null {
-  if (typeof authorizationHeader !== "string") {
-    return null;
-  }
-
+  if (typeof authorizationHeader !== "string") return null;
   const [scheme, token] = authorizationHeader.trim().split(/\s+/, 2);
-
-  if (scheme?.toLowerCase() !== "bearer" || !token) {
-    return null;
-  }
-
+  if (scheme?.toLowerCase() !== "bearer" || !token) return null;
   return token;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

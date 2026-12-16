@@ -417,14 +417,14 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         const failedEvent = toFailedEvent(
           runId,
           now,
-          new Error("SUPABASE_DB_URL is required for persisted agent threads."),
+          new Error("MYSQL_HOST / MYSQL_USER / MYSQL_DATABASE are required for persisted agent threads."),
         );
         run.status = "failed";
         await updatePersistedRunFailure(
           options.agentRunMetadataService,
           run,
           now,
-          new Error("SUPABASE_DB_URL is required for persisted agent threads."),
+          new Error("MYSQL_HOST / MYSQL_USER / MYSQL_DATABASE are required for persisted agent threads."),
         );
         yield failedEvent;
         return;

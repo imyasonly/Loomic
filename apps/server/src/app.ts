@@ -47,7 +47,6 @@ import {
   type UploadService,
 } from "./features/uploads/upload-service.js";
 import { type ServerEnv, loadServerEnv, resolveDefaultAgentModel } from "./config/env.js";
-import { createPgmqClient } from "./queue/pgmq-client.js";
 import {
   createCreditService,
   type CreditService,
@@ -66,6 +65,13 @@ import {
   buildVariantMap,
   type PaymentService,
 } from "./features/payments/payment-service.js";
+import { createAdminGuard } from "./features/admin/admin-auth.js";
+import { createDynamicModelsService } from "./features/admin/dynamic-models-service.js";
+import { createRedisQueueClient } from "./infra/redis-queue.js";
+import { registerAdminRoutes } from "./http/admin/index.js";
+import { registerAuthRoutes } from "./http/auth.js";
+import { registerBrandTemplateAndPromoRoutes } from "./http/brand-templates.js";
+import { registerHomeLibraryAndStorageRoutes } from "./http/home-library.js";
 import { registerPaymentRoutes } from "./http/payments.js";
 import { registerPaymentWebhookRoute } from "./http/payments-webhook.js";
 import { registerCreditRoutes } from "./http/credits.js";
@@ -181,8 +187,13 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       });
   const uploadService =
     options.uploadService ?? createUploadService({ createUserClient });
-  const pgmq = env.supabaseDbUrl
-    ? createPgmqClient(env.supabaseDbUrl)
+  const pgmq = env.redisHost
+    ? createRedisQueueClient({
+        host: env.redisHost,
+        port: env.redisPort ?? 6379,
+        password: env.redisPassword,
+        db: env.redisDb ?? 2,
+      })
     : undefined;
   const jobService =
     options.jobService ??
@@ -268,10 +279,39 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     threadService,
     viewerService,
   });
+  const adminGuard = createAdminGuard({
+    auth,
+    getAdminClient,
+    bootstrapAdminEmails: env.bootstrapAdminEmails,
+  });
+  const dynamicModelsService = createDynamicModelsService({
+    getAdminClient,
+    env,
+  });
+  const hasDb = Boolean(env.mysqlHost && env.mysqlUser && env.mysqlDatabase);
+  // Best-effort initial sync of DB-managed provider credentials
+  if (hasDb) {
+    void dynamicModelsService.syncRuntimeProviders();
+  }
+
+  const jwtSecret =
+    env.jwtSecret ?? env.supabaseJwtSecret ?? "riffwave-dev-jwt-secret-change-me";
+  void registerAuthRoutes(app, {
+    auth,
+    getAdminClient,
+    jwtSecret,
+    viewerService,
+  });
+  void registerHomeLibraryAndStorageRoutes(app, {
+    getAdminClient,
+    localUploadDir: env.localUploadDir,
+  });
   void registerViewerRoutes(app, {
     auth,
+    bootstrapAdminEmails: env.bootstrapAdminEmails,
     createUserClient,
     creditService,
+    ...(hasDb ? { getAdminClient } : {}),
     viewerService,
   });
   void registerBrandKitRoutes(app, {
@@ -291,7 +331,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     settingsService,
     viewerService,
   });
-  void registerModelRoutes(app, env);
+  void registerModelRoutes(app, env, dynamicModelsService);
   void registerImageModelRoutes(app, { auth, creditService, viewerService });
   void registerVideoModelRoutes(app, { auth, creditService, viewerService });
   void registerChatRoutes(app, {
@@ -317,6 +357,17 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   }
   void registerSkillRoutes(app, { auth, createUserClient, viewerService });
   void registerMarketplaceRoutes(app, { auth, createUserClient, viewerService });
+  void registerBrandTemplateAndPromoRoutes(app, {
+    auth,
+    getAdminClient,
+    viewerService,
+  });
+  void registerAdminRoutes(app, {
+    guard: adminGuard,
+    getAdminClient,
+    dynamicModelsService,
+    creditService,
+  });
 
   // Payment routes — only registered when Lemon Squeezy is configured
   if (paymentService) {

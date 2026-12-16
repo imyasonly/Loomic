@@ -25,15 +25,36 @@ export function resolveDefaultAgentModel(env: {
 export type AgentBackendMode = "filesystem" | "state";
 
 export type ServerEnv = {
+  adminCredentialSecret?: string;
   agentBackendMode: AgentBackendMode;
   agentFilesRoot?: string;
   agentModel: string;
+  bootstrapAdminEmails?: string[];
   googleApiKey?: string;
   googleApplicationCredentials?: string;
   googleFontsApiKey?: string;
   googleVertexLocation?: string;
   googleVertexProject?: string;
   googleVertexVideoLocation?: string;
+  jwtSecret?: string;
+  localUploadDir?: string;
+  mysqlDatabase?: string;
+  mysqlHost?: string;
+  mysqlPassword?: string;
+  mysqlPort?: number;
+  mysqlUser?: string;
+  redisDb?: number;
+  redisHost?: string;
+  redisPassword?: string;
+  redisPort?: number;
+  s3AccessKey?: string;
+  s3Bucket?: string;
+  s3Endpoint?: string;
+  s3KeyPrefix?: string;
+  s3PathStyle?: boolean;
+  s3PublicBaseUrl?: string;
+  s3Region?: string;
+  s3SecretKey?: string;
   metasoApiBase?: string;
   metasoApiKey?: string;
   openAIApiBase?: string;
@@ -77,6 +98,82 @@ export function loadServerEnv(
   const agentFilesRoot =
     overrides.agentFilesRoot ??
     parseAgentFilesRoot(source.LOOMIC_AGENT_FILES_ROOT);
+  const jwtSecret =
+    overrides.jwtSecret ??
+    normalizeOptionalString(source.JWT_SECRET);
+  const localUploadDir =
+    overrides.localUploadDir ??
+    normalizeOptionalString(source.STUDIO_UPLOAD_DIR ?? source.ROCK_UPLOAD_DIR);
+  const mysqlHost =
+    overrides.mysqlHost ??
+    normalizeOptionalString(source.MYSQL_HOST ?? source.DB_HOST);
+  const mysqlPort =
+    overrides.mysqlPort ??
+    (source.MYSQL_PORT || source.DB_PORT
+      ? Number.parseInt(String(source.MYSQL_PORT ?? source.DB_PORT), 10)
+      : undefined);
+  const mysqlUser =
+    overrides.mysqlUser ??
+    normalizeOptionalString(source.MYSQL_USER ?? source.DB_USER);
+  const mysqlPassword =
+    overrides.mysqlPassword ??
+    normalizeOptionalString(source.MYSQL_PASSWORD ?? source.DB_PASS);
+  const mysqlDatabase =
+    overrides.mysqlDatabase ??
+    normalizeOptionalString(source.MYSQL_DATABASE ?? source.STUDIO_DB_NAME);
+  const redisHost =
+    overrides.redisHost ??
+    normalizeOptionalString(source.REDIS_HOST);
+  const redisPort =
+    overrides.redisPort ??
+    (source.REDIS_PORT ? Number.parseInt(source.REDIS_PORT, 10) : undefined);
+  const redisPassword =
+    overrides.redisPassword ??
+    normalizeOptionalString(source.REDIS_PASSWORD ?? source.REDIS_PASS);
+  const redisDb =
+    overrides.redisDb ??
+    (source.REDIS_DB ? Number.parseInt(source.REDIS_DB, 10) : undefined);
+  const s3Endpoint =
+    overrides.s3Endpoint ??
+    normalizeOptionalString(source.S3_ENDPOINT ?? source.ROCK_S3_ENDPOINT);
+  const s3Region =
+    overrides.s3Region ??
+    normalizeOptionalString(source.S3_REGION ?? source.ROCK_S3_REGION);
+  const s3Bucket =
+    overrides.s3Bucket ??
+    normalizeOptionalString(source.S3_BUCKET ?? source.ROCK_S3_BUCKET);
+  const s3AccessKey =
+    overrides.s3AccessKey ??
+    normalizeOptionalString(source.S3_ACCESS_KEY ?? source.ROCK_S3_ACCESS_KEY);
+  const s3SecretKey =
+    overrides.s3SecretKey ??
+    normalizeOptionalString(source.S3_SECRET_KEY ?? source.ROCK_S3_SECRET_KEY);
+  const s3PublicBaseUrl =
+    overrides.s3PublicBaseUrl ??
+    normalizeOptionalString(
+      source.S3_PUBLIC_BASE_URL ?? source.ROCK_S3_PUBLIC_BASE_URL,
+    );
+  const s3KeyPrefix =
+    overrides.s3KeyPrefix ??
+    normalizeOptionalString(source.S3_KEY_PREFIX) ??
+    "studio";
+  const s3PathStyle =
+    overrides.s3PathStyle ??
+    (source.S3_PATH_STYLE !== undefined
+      ? source.S3_PATH_STYLE !== "false"
+      : source.ROCK_S3_PATH_STYLE !== undefined
+        ? source.ROCK_S3_PATH_STYLE !== "false"
+        : true);
+  const adminCredentialSecret =
+    overrides.adminCredentialSecret ??
+    normalizeOptionalString(source.LOOMIC_CREDENTIAL_SECRET);
+  const bootstrapAdminEmails =
+    overrides.bootstrapAdminEmails ??
+    (source.LOOMIC_BOOTSTRAP_ADMIN_EMAILS
+      ? source.LOOMIC_BOOTSTRAP_ADMIN_EMAILS.split(",")
+          .map((e) => e.trim())
+          .filter(Boolean)
+      : undefined);
   const openAIApiBase =
     overrides.openAIApiBase ?? normalizeOptionalString(source.OPENAI_API_BASE);
   const openAIApiKey =
@@ -211,6 +308,29 @@ export function loadServerEnv(
     webOrigin:
       overrides.webOrigin ?? source.LOOMIC_WEB_ORIGIN ?? DEFAULT_WEB_ORIGIN,
     ...(agentFilesRoot ? { agentFilesRoot } : {}),
+    ...(jwtSecret ? { jwtSecret } : {}),
+    ...(localUploadDir ? { localUploadDir } : {}),
+    ...(mysqlHost ? { mysqlHost } : {}),
+    ...(mysqlPort ? { mysqlPort } : {}),
+    ...(mysqlUser ? { mysqlUser } : {}),
+    ...(mysqlPassword ? { mysqlPassword } : {}),
+    ...(mysqlDatabase ? { mysqlDatabase } : {}),
+    ...(redisHost ? { redisHost } : {}),
+    ...(redisPort ? { redisPort } : {}),
+    ...(redisPassword ? { redisPassword } : {}),
+    ...(redisDb !== undefined ? { redisDb } : {}),
+    ...(s3Endpoint ? { s3Endpoint } : {}),
+    ...(s3Region ? { s3Region } : {}),
+    ...(s3Bucket ? { s3Bucket } : {}),
+    ...(s3AccessKey ? { s3AccessKey } : {}),
+    ...(s3SecretKey ? { s3SecretKey } : {}),
+    ...(s3PublicBaseUrl ? { s3PublicBaseUrl } : {}),
+    ...(s3KeyPrefix ? { s3KeyPrefix } : {}),
+    s3PathStyle,
+    ...(adminCredentialSecret ? { adminCredentialSecret } : {}),
+    ...(bootstrapAdminEmails && bootstrapAdminEmails.length > 0
+      ? { bootstrapAdminEmails }
+      : {}),
     ...(googleApiKey ? { googleApiKey } : {}),
     ...(googleApplicationCredentials ? { googleApplicationCredentials } : {}),
     ...(openAIApiBase ? { openAIApiBase } : {}),

@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 
 import { type ModelInfo, modelListResponseSchema } from "@loomic/shared";
 import type { ServerEnv } from "../config/env.js";
+import type { DynamicModelsService } from "../features/admin/dynamic-models-service.js";
 
 const OPENAI_MODELS: ModelInfo[] = [
   { id: "openai:gpt-6-astra", name: "GPT-6 Astra", provider: "openai" },
@@ -29,8 +30,28 @@ const GOOGLE_MODELS: ModelInfo[] = [
   { id: "google:gemini-2.5-flash-lite", name: "Gemini 2.5 Flash Lite", provider: "google" },
 ];
 
-export async function registerModelRoutes(app: FastifyInstance, env: ServerEnv) {
+export async function registerModelRoutes(
+  app: FastifyInstance,
+  env: ServerEnv,
+  dynamicModelsService?: DynamicModelsService,
+) {
   app.get("/api/models", async (_request, reply) => {
+    if (dynamicModelsService) {
+      try {
+        const dynamicLlm = await dynamicModelsService.getEnabledCatalog("llm");
+        if (dynamicLlm.length > 0) {
+          const models: ModelInfo[] = dynamicLlm.map((m) => ({
+            id: m.id,
+            name: m.displayName,
+            provider: m.provider,
+          }));
+          return reply.code(200).send(modelListResponseSchema.parse({ models }));
+        }
+      } catch {
+        // Fallback to env-based models if table not yet migrated
+      }
+    }
+
     const models: ModelInfo[] = [];
     if (env.openAIApiKey) models.push(...OPENAI_MODELS);
     if (env.googleApiKey || env.googleVertexProject) models.push(...GOOGLE_MODELS);

@@ -5,26 +5,32 @@ import type { FastifyInstance } from "fastify";
  * Used by the frontend to load generated images into Excalidraw canvas.
  */
 export function registerImageProxyRoute(app: FastifyInstance) {
-  // Build allowed domains list: static CDNs + dynamic Supabase host
   const staticAllowed = [
     "replicate.delivery",
     "replicate.com",
     "pbxt.replicate.delivery",
-    "supabase.co",
+    "r2.dev",
+    "r2.cloudflarestorage.com",
+    "riffwave.top",
   ];
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const dynamicAllowed = supabaseUrl
-    ? (() => {
-        try {
-          return [new URL(supabaseUrl).hostname];
-        } catch {
-          return [];
-        }
-      })()
-    : [];
+  const dynamicSources = [
+    process.env.S3_PUBLIC_BASE_URL,
+    process.env.S3_ENDPOINT,
+    process.env.ROCK_S3_PUBLIC_BASE_URL,
+    process.env.ROCK_S3_ENDPOINT,
+    process.env.LOOMIC_WEB_ORIGIN,
+  ].filter((v): v is string => Boolean(v));
 
-  const allowed = [...staticAllowed, ...dynamicAllowed];
+  const dynamicAllowed = dynamicSources.flatMap((raw) => {
+    try {
+      return [new URL(raw).hostname];
+    } catch {
+      return [];
+    }
+  });
+
+  const allowed = [...new Set([...staticAllowed, ...dynamicAllowed])];
 
   app.get<{
     Querystring: { url: string };
@@ -59,11 +65,11 @@ export function registerImageProxyRoute(app: FastifyInstance) {
       const buffer = Buffer.from(await response.arrayBuffer());
 
       return reply
-        .header("content-type", contentType)
-        .header("cache-control", "public, max-age=86400")
+        .header("Content-Type", contentType)
+        .header("Cache-Control", "public, max-age=86400")
         .send(buffer);
     } catch {
-      return reply.status(502).send({ error: "Failed to fetch image" });
+      return reply.status(502).send({ error: "Failed to fetch upstream image" });
     }
   });
 }

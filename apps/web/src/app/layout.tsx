@@ -11,21 +11,27 @@ import "./globals.css";
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
-  title: "Loomic",
-  description: "AI-powered creative workspace",
+  metadataBase: new URL("https://studio.riffwave.top"),
+  title: "RiffWave Studio · 即浪工坊 — 无限画布 AI 视觉工作台",
+  description:
+    "面向创作者的无限画布 AI 视觉工作台。Riff on ideas. Create in flow. 灵感即兴，画布无界。",
   icons: {
     icon: "/favicon.svg",
     apple: "/apple-touch-icon.png",
   },
   openGraph: {
-    title: "Loomic",
-    description: "AI-powered creative workspace",
+    title: "RiffWave Studio · 即浪工坊",
+    description:
+      "面向创作者的无限画布 AI 视觉工作台。Riff on ideas. Create in flow.",
+    url: "https://studio.riffwave.top",
+    siteName: "RiffWave Studio",
     images: [{ url: "/og-image.png", width: 1200, height: 630 }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Loomic",
-    description: "AI-powered creative workspace",
+    title: "RiffWave Studio · 即浪工坊",
+    description:
+      "面向创作者的无限画布 AI 视觉工作台。Riff on ideas. Create in flow.",
     images: ["/og-image.png"],
   },
 };

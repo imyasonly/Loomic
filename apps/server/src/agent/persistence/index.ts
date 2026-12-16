@@ -1,8 +1,8 @@
 import type { BaseCheckpointSaver, BaseStore } from "@langchain/langgraph-checkpoint";
 
 import type { ServerEnv } from "../../config/env.js";
-import { createSupabaseCheckpointer } from "./supabase-checkpointer.js";
-import { createSupabaseStore } from "./supabase-store.js";
+import { getMySqlPool } from "../../infra/mysql-pool.js";
+import { MySqlCheckpointSaver, MySqlStore } from "./mysql-persistence.js";
 
 export type AgentPersistence = {
   checkpointer: BaseCheckpointSaver;
@@ -14,34 +14,31 @@ export type AgentPersistenceService = {
 };
 
 export function createAgentPersistenceService(
-  env: Pick<ServerEnv, "supabaseDbUrl">,
-  overrides?: {
-    createCheckpointer?: typeof createSupabaseCheckpointer;
-    createStore?: typeof createSupabaseStore;
-  },
+  env: Pick<
+    ServerEnv,
+    "mysqlHost" | "mysqlPort" | "mysqlUser" | "mysqlPassword" | "mysqlDatabase"
+  >,
 ): AgentPersistenceService {
   let pendingPersistence: Promise<AgentPersistence> | null = null;
 
   return {
     async getPersistence() {
-      if (!env.supabaseDbUrl) {
+      if (!env.mysqlHost || !env.mysqlUser || !env.mysqlDatabase) {
         return null;
       }
 
       if (!pendingPersistence) {
-        pendingPersistence = Promise.all([
-          (overrides?.createCheckpointer ?? createSupabaseCheckpointer)({
-            connectionString: env.supabaseDbUrl,
-          }),
-          (overrides?.createStore ?? createSupabaseStore)({
-            connectionString: env.supabaseDbUrl,
-          }),
-        ])
-          .then(([checkpointer, store]) => ({ checkpointer, store }))
-          .catch((error) => {
-            pendingPersistence = null;
-            throw error;
-          });
+        const pool = getMySqlPool({
+          host: env.mysqlHost,
+          port: env.mysqlPort ?? 3306,
+          user: env.mysqlUser,
+          password: env.mysqlPassword ?? "",
+          database: env.mysqlDatabase,
+        });
+        pendingPersistence = Promise.resolve({
+          checkpointer: new MySqlCheckpointSaver(pool),
+          store: new MySqlStore(pool),
+        });
       }
 
       return pendingPersistence;

@@ -108,7 +108,7 @@ function HeroMockup() {
             <span className="size-3 rounded-full bg-green-400/80" />
           </div>
           <span className="text-xs text-muted-foreground font-medium">
-            Loomic Canvas
+            RiffWave Studio · Canvas
           </span>
           <div className="w-14" />
         </div>
@@ -118,7 +118,7 @@ function HeroMockup() {
           <MockupCursor />
           <Image
             src="/images/showcase/showcase-12.jpg"
-            alt="Loomic Canvas AI creative workspace"
+            alt="RiffWave Studio 即浪工坊无限画布 AI 视觉工作台"
             width={1200}
             height={675}
             priority
@@ -171,7 +171,7 @@ function AnimatedSubtitle({ show }: { show: boolean }) {
       animate={show ? "visible" : "hidden"}
       className="mt-4 text-sm md:text-base text-muted-foreground font-light tracking-[0.2em] uppercase"
     >
-      Where Ideas Become Reality
+      Riff on ideas. Create in flow.
     </motion.p>
   );
 }
@@ -182,7 +182,7 @@ function AnimatedSubtitle({ show }: { show: boolean }) {
 
 export function HeroSection() {
   const { isComplete } = useTypewriter({
-    text: "让创意，自由生长",
+    text: "灵感即兴，画布无界",
     speed: 60,
     delay: 200,
   });
@@ -254,7 +254,7 @@ export function HeroSection() {
           transition={{ delay: 0.1 }}
           className="mt-6 text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-bold tracking-tighter bg-gradient-to-r from-foreground via-foreground to-muted-foreground bg-clip-text text-transparent"
         >
-          <TypewriterText text="让创意，自由生长" speed={60} delay={200} />
+          <TypewriterText text="灵感即兴，画布无界" speed={60} delay={200} />
         </motion.h1>
 
         {/* English subtitle -- editorial style */}
@@ -268,7 +268,7 @@ export function HeroSection() {
           transition={{ delay: descDelay }}
           className="mt-6 text-base md:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed"
         >
-          从灵感到作品，Loomic 是你的 AI 设计伙伴。智能理解你的创意意图，生成专业级设计，让每一个想法都能成为现实。
+          面向创作者的无限画布 AI 视觉工作台。一句话，掀起视觉浪潮——从即兴灵感、品牌规范到出图成片，在同一画布上顺流完成。
         </motion.p>
 
         {/* CTA Buttons */}
