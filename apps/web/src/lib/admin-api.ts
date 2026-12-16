@@ -397,7 +397,23 @@ export async function testAdminCredential(token: string, id: string) {
     ok: boolean;
     status: number;
     latencyMs: number;
+    models?: string[];
     message: string;
+  }>(res);
+}
+
+export async function importModelsFromCredential(token: string, id: string) {
+  const res = await fetch(
+    `${getServerBaseUrl()}/api/admin/credentials/${id}/import-models`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+    },
+  );
+  return parseOrThrow<{
+    ok: true;
+    count: number;
+    models: string[];
   }>(res);
 }
 

@@ -533,30 +533,26 @@ export async function registerAdminModelsJobsSystemRoutes(
       let testUrl = "";
       const headers: Record<string, string> = {};
 
-      if (provider === "google") {
-        const base = rawBase || "https://generativelanguage.googleapis.com";
-        const suffix =
-          base.endsWith("/v1beta") || base.endsWith("/v1") ? "/models" : "/v1beta/models";
-        testUrl = `${base}${suffix}`;
-        headers["x-goog-api-key"] = apiKey;
+      if (rawBase) {
+        // Custom relay / Change2Pro gateway: always probe OpenAI-compatible /v1/models first
+        const v1Base = rawBase.endsWith("/v1") ? rawBase : `${rawBase}/v1`;
+        testUrl = `${v1Base}/models`;
         headers.Authorization = `Bearer ${apiKey}`;
-      } else if (provider === "openai" || provider === "volces" || provider === "metaso") {
-        const defaultBase =
-          provider === "volces"
-            ? "https://ark.cn-beijing.volces.com/api/v3"
-            : provider === "metaso"
-              ? "https://api.minimaxi.com/v1"
-              : "https://api.openai.com/v1";
-        const base = rawBase || defaultBase;
-        testUrl = base.endsWith("/models") ? base : `${base}/models`;
+        if (provider === "google") headers["x-goog-api-key"] = apiKey;
+      } else if (provider === "google") {
+        testUrl = "https://generativelanguage.googleapis.com/v1beta/models";
+        headers["x-goog-api-key"] = apiKey;
+      } else if (provider === "volces") {
+        testUrl = "https://ark.cn-beijing.volces.com/api/v3/models";
+        headers.Authorization = `Bearer ${apiKey}`;
+      } else if (provider === "metaso") {
+        testUrl = "https://api.minimaxi.com/v1/models";
         headers.Authorization = `Bearer ${apiKey}`;
       } else if (provider === "replicate") {
-        const base = rawBase || "https://api.replicate.com/v1";
-        testUrl = `${base}/account`;
+        testUrl = "https://api.replicate.com/v1/account";
         headers.Authorization = `Bearer ${apiKey}`;
       } else {
-        const base = rawBase || "https://api.openai.com/v1";
-        testUrl = `${base}/models`;
+        testUrl = "https://api.openai.com/v1/models";
         headers.Authorization = `Bearer ${apiKey}`;
       }
 
@@ -569,11 +565,23 @@ export async function registerAdminModelsJobsSystemRoutes(
         });
         const latencyMs = Date.now() - t0;
         if (res.ok) {
+          const json = (await res.json().catch(() => null)) as
+            | { data?: Array<{ id?: string }>; models?: Array<{ name?: string }> }
+            | null;
+          const discoveredModels = Array.isArray(json?.data)
+            ? json.data.map((m) => String(m.id ?? "")).filter(Boolean)
+            : Array.isArray(json?.models)
+              ? json.models.map((m) => String(m.name ?? "").replace(/^models\//, "")).filter(Boolean)
+              : [];
           return reply.code(200).send({
             ok: true,
             status: res.status,
             latencyMs,
-            message: `连接成功 (HTTP ${res.status}, ${latencyMs}ms)`,
+            models: discoveredModels.slice(0, 60),
+            message:
+              discoveredModels.length > 0
+                ? `连接成功 (${latencyMs}ms) · 发现 ${discoveredModels.length} 个可用模型`
+                : `连接成功 (HTTP ${res.status}, ${latencyMs}ms)`,
           });
         }
         const errText = (await res.text().catch(() => "")).slice(0, 180);
@@ -592,6 +600,162 @@ export async function registerAdminModelsJobsSystemRoutes(
           message: err instanceof Error ? err.message : "连接超时或网络不可达",
         });
       }
+    },
+  );
+
+  // Auto-discover & import all models exposed by a gateway/relay credential's GET /v1/models
+  app.post<{ Params: { id: string } }>(
+    "/api/admin/credentials/:id/import-models",
+    async (request, reply) => {
+      const ctx = await deps.guard.requireAdmin(request, reply, "models:write");
+      if (!ctx) return;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = deps.getAdminClient() as any;
+      const { data: cred, error } = await db
+        .from("provider_credentials")
+        .select("id, provider, label, base_url, encrypted_api_key")
+        .eq("id", request.params.id)
+        .maybeSingle();
+
+      if (error || !cred) {
+        return reply
+          .code(404)
+          .send({ error: { code: "credential_not_found", message: "未找到该凭证" } });
+      }
+
+      let apiKey: string;
+      try {
+        apiKey = decryptSecret(
+          String(cred.encrypted_api_key),
+          deps.dynamicModelsService.getMasterSecret(),
+        );
+      } catch {
+        return reply
+          .code(400)
+          .send({ error: { code: "decrypt_failed", message: "凭证解密失败，请重新保存 API Key" } });
+      }
+
+      const rawBase = cred.base_url
+        ? String(cred.base_url).trim().replace(/\/+$/, "")
+        : "https://api.openai.com";
+      const v1Base = rawBase.endsWith("/v1") ? rawBase : `${rawBase}/v1`;
+
+      let modelIds: string[] = [];
+      try {
+        const res = await fetch(`${v1Base}/models`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${apiKey}` },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!res.ok) {
+          const text = (await res.text().catch(() => "")).slice(0, 200);
+          return reply.code(400).send({
+            error: {
+              code: "models_fetch_failed",
+              message: `拉取网关模型列表失败 (HTTP ${res.status}): ${text}`,
+            },
+          });
+        }
+        const json = (await res.json()) as { data?: Array<{ id?: string }> };
+        modelIds = (json.data ?? []).map((m) => String(m.id ?? "").trim()).filter(Boolean);
+      } catch (err) {
+        return reply.code(400).send({
+          error: {
+            code: "models_fetch_failed",
+            message: err instanceof Error ? err.message : "连接网关超时",
+          },
+        });
+      }
+
+      if (modelIds.length === 0) {
+        return reply.code(200).send({ ok: true, count: 0, models: [] });
+      }
+
+      const rows = modelIds.map((id, idx) => {
+        const lower = id.toLowerCase();
+        const isVideo =
+          lower.includes("video") ||
+          lower.includes("seedance") ||
+          lower.includes("minimax") ||
+          lower.includes("veo") ||
+          lower.includes("kling") ||
+          lower.includes("sora");
+        const isImage =
+          !isVideo &&
+          (lower.includes("image") ||
+            lower.includes("banana") ||
+            lower.includes("seedream") ||
+            lower.includes("flux") ||
+            lower.includes("imagen"));
+
+        const capability: "llm" | "image" | "video" = isVideo
+          ? "video"
+          : isImage
+            ? "image"
+            : "llm";
+
+        const apiProtocol = isVideo
+          ? lower.startsWith("grok-")
+            ? "grok-videos"
+            : "c2p-videos"
+          : isImage
+            ? "openai-images"
+            : "openai";
+
+        const provider = lower.includes("banana") || lower.includes("gemini") || lower.includes("veo")
+          ? "google"
+          : lower.includes("seedream") || lower.includes("seedance")
+            ? "volces"
+            : lower.includes("minimax")
+              ? "metaso"
+              : lower.includes("grok")
+                ? "custom"
+                : String(cred.provider || "openai");
+
+        return {
+          id,
+          capability,
+          provider,
+          display_name: id,
+          description: `${cred.label} 渠道模型`,
+          credit_cost: isVideo ? 50 : isImage ? 10 : 0,
+          min_plan: "free",
+          is_enabled: true,
+          is_featured: false,
+          sort_order: (idx + 1) * 10,
+          config: {
+            credentialId: String(cred.id),
+            upstreamModel: id,
+            apiProtocol,
+          },
+        };
+      });
+
+      const { error: upsertErr } = await db
+        .from("model_catalog")
+        .upsert(rows, { onConflict: "id" });
+
+      if (upsertErr) {
+        return reply.code(500).send({
+          error: { code: "models_import_failed", message: upsertErr.message },
+        });
+      }
+
+      deps.dynamicModelsService.invalidateCache();
+
+      await writeAuditLog(deps.getAdminClient(), {
+        actorUserId: ctx.user.id,
+        actorEmail: ctx.user.email,
+        actorRole: ctx.role,
+        action: "credentials.import_models",
+        targetType: "provider_credential",
+        targetId: String(cred.id),
+        afterState: { count: rows.length, models: modelIds },
+        ipAddress: ctx.ipAddress,
+      });
+
+      return reply.code(200).send({ ok: true, count: rows.length, models: modelIds });
     },
   );
 

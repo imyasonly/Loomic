@@ -1,7 +1,7 @@
 import type { GeneratedImage, ImageGenerateParams } from "./types.js";
 import { getActiveDynamicModelsService } from "../features/admin/dynamic-models-service.js";
+import { C2PImageProvider } from "./providers/c2p-gateway.js";
 import { GoogleImageProvider } from "./providers/google-image.js";
-import { OpenAIImageProvider } from "./providers/openai-image.js";
 import { ReplicateImageProvider } from "./providers/replicate-image.js";
 import { VolcesImageProvider } from "./providers/volces-image.js";
 import { getImageProvider } from "./providers/registry.js";
@@ -27,6 +27,21 @@ export async function generateImage(
     };
     const protocol = (route.apiProtocol || route.provider || providerName).toLowerCase();
 
+    if (
+      (protocol === "openai" ||
+        protocol === "openai-images" ||
+        protocol === "c2p-images" ||
+        protocol === "custom") &&
+      (route.apiKey || process.env.OPENAI_API_KEY)
+    ) {
+      const apiKey = route.apiKey || process.env.OPENAI_API_KEY!;
+      const baseUrl = route.baseUrl || process.env.OPENAI_BASE_URL;
+      console.log(
+        `[image-gen] Dynamic route -> c2p/openai-images model=${effectiveModel} baseUrl=${baseUrl ?? "official"}`,
+      );
+      return new C2PImageProvider(apiKey, baseUrl).generate(effectiveParams);
+    }
+
     if ((protocol === "google" || protocol === "google-genai") && (route.apiKey || process.env.GOOGLE_API_KEY)) {
       const apiKey = route.apiKey || process.env.GOOGLE_API_KEY!;
       const baseUrl = route.baseUrl || process.env.GOOGLE_API_BASE;
@@ -34,15 +49,6 @@ export async function generateImage(
         `[image-gen] Dynamic route -> google-genai model=${effectiveModel} baseUrl=${baseUrl ?? "official"}`,
       );
       return new GoogleImageProvider(apiKey, baseUrl).generate(effectiveParams);
-    }
-
-    if ((protocol === "openai" || protocol === "openai-images") && (route.apiKey || process.env.OPENAI_API_KEY)) {
-      const apiKey = route.apiKey || process.env.OPENAI_API_KEY!;
-      const baseUrl = route.baseUrl || process.env.OPENAI_BASE_URL;
-      console.log(
-        `[image-gen] Dynamic route -> openai-images model=${effectiveModel} baseUrl=${baseUrl ?? "official"}`,
-      );
-      return new OpenAIImageProvider(apiKey, baseUrl).generate(effectiveParams);
     }
 
     if (protocol === "volces" && (route.apiKey || process.env.VOLCES_API_KEY)) {

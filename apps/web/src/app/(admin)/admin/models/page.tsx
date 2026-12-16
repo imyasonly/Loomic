@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Cpu,
+  Download,
   Globe,
   KeyRound,
   Loader2,
@@ -27,6 +28,7 @@ import {
   deleteAdminModel,
   fetchAdminCredentials,
   fetchAdminModels,
+  importModelsFromCredential,
   saveAdminModel,
   seedAdminDefaultModels,
   testAdminCredential,
@@ -49,12 +51,19 @@ const PROVIDERS = [
 
 const PROTOCOLS = [
   { value: "", label: "自动（跟随厂商默认协议）" },
-  { value: "google-genai", label: "Google 原生 Gemini 协议 (/v1beta/models/...)" },
-  { value: "openai-images", label: "OpenAI 兼容生图协议 (/v1/images/generations)" },
-  { value: "openai", label: "OpenAI 兼容对话协议 (/v1/chat/completions)" },
+  { value: "openai-images", label: "OpenAI 兼容生图 (/v1/images/generations · Change2Pro 全部生图通用)" },
+  { value: "c2p-videos", label: "Change2Pro 统一视频 (/v1/videos · Seedance / MiniMax)" },
+  { value: "grok-videos", label: "Change2Pro Grok 视频 (/v1/videos/generations)" },
+  { value: "google-genai", label: "Google 原生 Gemini (/v1beta/models/...)" },
+  { value: "openai", label: "OpenAI 兼容对话 (/v1/chat/completions)" },
   { value: "volces", label: "火山引擎生图协议" },
   { value: "replicate", label: "Replicate 协议" },
-  { value: "metaso", label: "秘塔 / MiniMax 视频协议" },
+  { value: "metaso", label: "秘塔 / MiniMax 原生协议" },
+] as const;
+
+const GATEWAY_BASE_PRESETS = [
+  { label: "Change2Pro 国际线（默认）", url: "https://gateway.change2pro.com" },
+  { label: "Change2Pro 国内线", url: "https://gateway.forkc2p.com" },
 ] as const;
 
 const CAPABILITY_LABELS: Record<Capability, string> = {
@@ -84,84 +93,112 @@ const MODEL_PRESETS: Array<{
   apiProtocol?: string;
 }> = [
   {
-    label: "Nano Banana Pro (4K 生图)",
-    id: "google-official/gemini-3-pro-image-preview",
+    label: "Nano Banana Pro (C2P 4K)",
+    id: "nano-banana-pro",
     displayName: "Nano Banana Pro",
     capability: "image",
     provider: "google",
     creditCost: 15,
     minPlan: "free",
-    description: "Google Gemini 3 Pro 生图与编辑，最高 4K 分辨率",
-    upstreamModel: "gemini-3-pro-image-preview",
-    apiProtocol: "google-genai",
+    description: "Google Nano Banana Pro 4K 生图与多图编辑",
+    upstreamModel: "nano-banana-pro",
+    apiProtocol: "openai-images",
   },
   {
-    label: "Nano Banana 2 (高速生图)",
-    id: "google-official/gemini-3.1-flash-image-preview",
+    label: "Nano Banana 2 (C2P)",
+    id: "nano-banana-2",
     displayName: "Nano Banana 2",
     capability: "image",
     provider: "google",
     creditCost: 10,
     minPlan: "free",
-    description: "Google Gemini 3.1 高速生图与多图编辑",
-    upstreamModel: "gemini-3.1-flash-image-preview",
-    apiProtocol: "google-genai",
-  },
-  {
-    label: "Nano Banana (稳定版)",
-    id: "google-official/gemini-2.5-flash-image",
-    displayName: "Nano Banana",
-    capability: "image",
-    provider: "google",
-    creditCost: 8,
-    minPlan: "free",
-    description: "Google Gemini 2.5 原生生图，速度与质量均衡",
-    upstreamModel: "gemini-2.5-flash-image",
-    apiProtocol: "google-genai",
-  },
-  {
-    label: "GPT Image 1",
-    id: "openai/gpt-image-1",
-    displayName: "GPT Image 1",
-    capability: "image",
-    provider: "openai",
-    creditCost: 15,
-    minPlan: "starter",
-    description: "OpenAI 精准文字与海报排版生图",
-    upstreamModel: "gpt-image-1",
+    description: "Google Nano Banana 2 高速 4K 生图",
+    upstreamModel: "nano-banana-2",
     apiProtocol: "openai-images",
   },
   {
-    label: "Google Veo 3.1 (视频)",
-    id: "google-official/veo-3.1-generate-preview",
-    displayName: "Google Veo 3.1",
-    capability: "video",
+    label: "Nano Banana 3 (C2P)",
+    id: "nano-banana-3",
+    displayName: "Nano Banana 3",
+    capability: "image",
     provider: "google",
+    creditCost: 12,
+    minPlan: "free",
+    description: "Google 最新一代 Nano Banana 3 生图",
+    upstreamModel: "nano-banana-3",
+    apiProtocol: "openai-images",
+  },
+  {
+    label: "GPT Image 2 (C2P)",
+    id: "gpt-image-2",
+    displayName: "GPT Image 2",
+    capability: "image",
+    provider: "openai",
+    creditCost: 12,
+    minPlan: "free",
+    description: "OpenAI GPT Image 2 高清文字与排版生图",
+    upstreamModel: "gpt-image-2",
+    apiProtocol: "openai-images",
+  },
+  {
+    label: "Seedream v5.5 (C2P)",
+    id: "seedream-v5.5",
+    displayName: "Seedream v5.5",
+    capability: "image",
+    provider: "volces",
+    creditCost: 15,
+    minPlan: "starter",
+    description: "字节 Seedream v5.5 电影级写实生图",
+    upstreamModel: "seedream-v5.5",
+    apiProtocol: "openai-images",
+  },
+  {
+    label: "Grok Imagine 2.0 (C2P)",
+    id: "grok-imagine-image-2.0",
+    displayName: "Grok Imagine 2.0",
+    capability: "image",
+    provider: "custom",
+    creditCost: 12,
+    minPlan: "starter",
+    description: "xAI Grok Imagine 2.0 创意生图",
+    upstreamModel: "grok-imagine-image-2.0",
+    apiProtocol: "openai-images",
+  },
+  {
+    label: "Seedance 2.5 (C2P 视频)",
+    id: "seedance-2.5",
+    displayName: "Seedance 2.5",
+    capability: "video",
+    provider: "volces",
     creditCost: 60,
     minPlan: "pro",
-    description: "支持原生音频的电影级视频生成",
-    upstreamModel: "veo-3.1-generate-preview",
-    apiProtocol: "google-genai",
+    description: "字节 Seedance 2.5 高清电影感视频生成",
+    upstreamModel: "seedance-2.5",
+    apiProtocol: "c2p-videos",
   },
   {
-    label: "Gemini 3 Flash (对话)",
-    id: "google:gemini-3-flash-preview",
-    displayName: "Gemini 3 Flash",
-    capability: "llm",
-    provider: "google",
-    creditCost: 0,
-    minPlan: "free",
-    description: "高速多模态智能体对话模型",
+    label: "MiniMax H3 (C2P 视频)",
+    id: "minimax-h3",
+    displayName: "MiniMax H3",
+    capability: "video",
+    provider: "metaso",
+    creditCost: 40,
+    minPlan: "starter",
+    description: "MiniMax H3 流畅商业视频生成",
+    upstreamModel: "minimax-h3",
+    apiProtocol: "c2p-videos",
   },
   {
-    label: "GPT-4o (对话)",
-    id: "openai:gpt-4o",
-    displayName: "GPT-4o",
-    capability: "llm",
-    provider: "openai",
-    creditCost: 0,
-    minPlan: "free",
-    description: "OpenAI 全能多模态对话模型",
+    label: "Grok Video 1.5 (C2P 视频)",
+    id: "grok-imagine-video-1.5",
+    displayName: "Grok Video 1.5",
+    capability: "video",
+    provider: "custom",
+    creditCost: 45,
+    minPlan: "starter",
+    description: "xAI Grok 1.5 文生视频 / 图生视频",
+    upstreamModel: "grok-imagine-video-1.5",
+    apiProtocol: "grok-videos",
   },
 ];
 
@@ -281,8 +318,9 @@ export default function AdminModelsPage() {
   const [credForm, setCredForm] = useState<CredFormState | null>(null);
   const [savingCred, setSavingCred] = useState(false);
 
-  // Credential connectivity test results
+  // Credential connectivity test & auto-import results
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [importingId, setImportingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
@@ -462,6 +500,26 @@ export default function AdminModelsPage() {
       }));
     } finally {
       setTestingId(null);
+    }
+  };
+
+  const handleImportModelsFromCred = async (c: ProviderCredentialItem) => {
+    if (!session?.access_token || importingId) return;
+    setImportingId(c.id);
+    try {
+      const res = await importModelsFromCredential(session.access_token, c.id);
+      setMsg({
+        type: "ok",
+        text: `已从「${c.label}」自动同步 ${res.count} 个分组模型并绑定该凭证（${res.models.slice(0, 4).join("、")}${res.models.length > 4 ? " 等" : ""}）`,
+      });
+      await load();
+    } catch (e) {
+      setMsg({
+        type: "err",
+        text: e instanceof Error ? e.message : "同步分组模型失败",
+      });
+    } finally {
+      setImportingId(null);
     }
   };
 
@@ -846,6 +904,22 @@ export default function AdminModelsPage() {
                               )}
                               测通
                             </Button>
+                            {hasPermission("models:write") && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={importingId === c.id}
+                                onClick={() => void handleImportModelsFromCred(c)}
+                                title="拉取该 Key 分组下的 /v1/models 并一键导入绑定"
+                              >
+                                {importingId === c.id ? (
+                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Download className="mr-1 h-3 w-3" />
+                                )}
+                                同步模型
+                              </Button>
+                            )}
                             {hasPermission("credentials:write") && (
                               <>
                                 <Button
@@ -1249,9 +1323,21 @@ export default function AdminModelsPage() {
                 <input
                   value={credForm.baseUrl}
                   onChange={(e) => setCredForm({ ...credForm, baseUrl: e.target.value })}
-                  placeholder="如：https://api.your-relay.com 或 https://api.your-relay.com/v1"
+                  placeholder="如：https://gateway.change2pro.com 或 https://gateway.forkc2p.com"
                   className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm font-mono"
                 />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {GATEWAY_BASE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.url}
+                      type="button"
+                      onClick={() => setCredForm({ ...credForm, baseUrl: preset.url })}
+                      className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
               </label>
 
               <div className="grid grid-cols-2 gap-3">

@@ -1,6 +1,7 @@
 import { registerExecutor, type ExecutorContext } from "../job-executor.js";
 import { generateVideo } from "../../../generation/video-generation.js";
 import { resolveVideoProviderName } from "../../../generation/providers/registry.js";
+import { getActiveDynamicModelsService } from "../../admin/dynamic-models-service.js";
 
 registerExecutor("video_generation", async (jobId, _rawPayload, ctx: ExecutorContext) => {
   const t0 = Date.now();
@@ -37,7 +38,17 @@ registerExecutor("video_generation", async (jobId, _rawPayload, ctx: ExecutorCon
   const workspaceId: string = jobRow.workspace_id ?? jobId;
 
   const model = payload.model ?? "wan-video/wan-2.6";
-  const providerName = resolveVideoProviderName(model);
+  let providerName: string;
+  try {
+    providerName = resolveVideoProviderName(model);
+  } catch (err) {
+    const route = await getActiveDynamicModelsService()?.resolveModelRoute(model);
+    if (route) {
+      providerName = route.apiProtocol || route.provider;
+    } else {
+      throw err;
+    }
+  }
 
   // Renew VT every 120s (roughly half of the 300s video queue VT) to prevent
   // the message from becoming visible during long video generation.
