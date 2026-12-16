@@ -207,8 +207,9 @@ export function AppSidebar() {
       <aside className="hidden md:flex h-screen w-[60px] flex-col items-center border-r border-border bg-card py-3 gap-1">
         {/* Logo */}
         <Link
-          href="/home"
-          title="RiffWave Studio · 即浪工坊"
+          href="/"
+          title="RiffWave Studio · 返回网站首页"
+          aria-label="返回网站首页"
           className="mb-1 flex h-9 w-9 items-center justify-center"
         >
           <motion.div
