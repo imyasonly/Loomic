@@ -52,6 +52,7 @@ export function createSupabaseRequestAuthenticator(
   env: Pick<
     ServerEnv,
     | "jwtSecret"
+    | "supabaseJwtSecret"
     | "mysqlHost"
     | "mysqlPort"
     | "mysqlUser"
@@ -59,7 +60,13 @@ export function createSupabaseRequestAuthenticator(
     | "mysqlDatabase"
   >,
 ): RequestAuthenticator {
-  const secret = env.jwtSecret ?? "riffwave-dev-jwt-secret-change-me";
+  // Must match the secret used by signAccessToken in app.ts. Previously this
+  // ignored SUPABASE_JWT_SECRET, so tokens signed with it failed verification
+  // and every authenticated request returned 401.
+  const secret =
+    env.jwtSecret ??
+    env.supabaseJwtSecret ??
+    "riffwave-dev-jwt-secret-change-me";
 
   return {
     async authenticate(request) {

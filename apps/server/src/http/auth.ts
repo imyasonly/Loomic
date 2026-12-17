@@ -186,7 +186,20 @@ export async function registerAuthRoutes(
   });
 
   app.get("/api/auth/me", async (request, reply) => {
-    const user = await options.auth.authenticate(request);
+    let user: Awaited<ReturnType<RequestAuthenticator["authenticate"]>>;
+    try {
+      user = await options.auth.authenticate(request);
+    } catch (error) {
+      request.log.error({ err: error }, "auth/me verification error");
+      // Transient auth infrastructure failure — keep it distinct from 401 so
+      // clients don't wipe the locally stored token.
+      return reply.code(503).send({
+        error: {
+          code: "auth_unavailable",
+          message: "认证服务暂时不可用，请稍后重试",
+        },
+      });
+    }
     if (!user) {
       return reply.code(401).send({
         error: { code: "unauthorized", message: "未登录或登录已过期" },
