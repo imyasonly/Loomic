@@ -11,7 +11,7 @@ import { useAuth } from "../../lib/auth-context";
 import { useWebSocket } from "../../hooks/use-websocket";
 import { useJobFallbackPolling } from "../../hooks/use-job-fallback-polling";
 import { CanvasEditor } from "../../components/canvas-editor";
-import { ChatSidebar } from "../../components/chat-sidebar";
+import { ChatCollapsedTrigger, ChatSidebar } from "../../components/chat-sidebar";
 import { CanvasEmptyHint } from "../../components/canvas-empty-hint";
 import { CanvasLogoMenu } from "../../components/canvas-logo-menu";
 import { EditableProjectName } from "../../components/editable-project-name";
@@ -268,9 +268,10 @@ function CanvasPageContent() {
       </div>
       {/* Canvas always takes full width; on mobile/tablet, ChatSidebar overlays instead of side-by-side */}
       <div className="flex-1 relative min-w-0 overflow-hidden">
-        {/* Credits button — canvas area top-right, NOT chatbar */}
-        <div className="absolute top-3 right-3 z-20">
+        {/* Credits & collapsed chat trigger — canvas area top-right, NOT chatbar */}
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
           <CreditHeaderButton />
+          {!chatOpen && <ChatCollapsedTrigger onToggle={handleToggleChat} />}
         </div>
         <CanvasEditor
           canvasId={canvasData.id}
@@ -321,6 +322,7 @@ function CanvasPageContent() {
         currentBrandKitId={brandKitId}
         ws={ws}
         selectedCanvasElements={selectedCanvasElements}
+        hideCollapsedTrigger
       />
     </div>
   );
