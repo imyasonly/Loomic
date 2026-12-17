@@ -257,7 +257,7 @@ function FeatureDivider() {
 
 export function FeatureShowcase() {
   return (
-    <section id="features" className="py-24 md:py-32">
+    <section id="features" className="overflow-x-clip py-24 md:py-32">
       <div className="max-w-6xl mx-auto px-4">
         {/* Section header */}
         <div className="mb-20 md:mb-28">

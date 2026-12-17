@@ -40,7 +40,7 @@ function ThemeToggle() {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
-  if (!mounted) return <div className="size-9" aria-hidden="true" />;
+  if (!mounted) return <div className="size-8" aria-hidden="true" />;
 
   return (
     <Button
@@ -115,10 +115,10 @@ export function FloatingNav() {
           {/* Logo with hover animation */}
           <Link
             href="/"
-            className="flex items-center gap-2 shrink-0 group"
+            className="flex min-w-0 items-center gap-2 group"
           >
-            <RiffWaveLogo className="size-7 transition-transform duration-300 group-hover:scale-105" />
-            <span className="font-semibold text-base tracking-tight">
+            <RiffWaveLogo className="size-7 shrink-0 transition-transform duration-300 group-hover:scale-105" />
+            <span className="truncate font-semibold text-base tracking-tight">
               RiffWave <span className="text-muted-foreground font-normal">Studio</span>
             </span>
           </Link>
@@ -142,7 +142,7 @@ export function FloatingNav() {
           </nav>
 
           {/* Right actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <ThemeToggle />
             <NavCTA />
             {/* Hamburger */}
