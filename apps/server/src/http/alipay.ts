@@ -12,7 +12,7 @@ import {
 } from "../features/payments/alipay-service.js";
 import type { RequestAuthenticator } from "../supabase/user.js";
 
-export async function registerAlipayRoutes(
+export function registerAlipayRoutes(
   app: FastifyInstance,
   options: {
     auth: RequestAuthenticator;
@@ -108,7 +108,7 @@ export async function registerAlipayRoutes(
 
   // POST /api/payments/alipay/notify — Alipay async notification (application/x-www-form-urlencoded)
   // Encapsulated plugin so the form-body parser does not leak to other routes.
-  await app.register(async (scope) => {
+  app.register(async (scope) => {
     scope.addContentTypeParser(
       "application/x-www-form-urlencoded",
       { parseAs: "string" },
