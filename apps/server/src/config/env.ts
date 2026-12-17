@@ -89,6 +89,7 @@ export type ServerEnv = {
   alipayNotifyUrl?: string;
   alipayReturnUrl?: string;
   alipaySellerId?: string;
+  alipayWapEnabled?: string;
   skillsRoot?: string;
   webOrigin: string;
   workerConcurrency?: number;
@@ -107,8 +108,7 @@ export function loadServerEnv(
     overrides.agentFilesRoot ??
     parseAgentFilesRoot(source.LOOMIC_AGENT_FILES_ROOT);
   const jwtSecret =
-    overrides.jwtSecret ??
-    normalizeOptionalString(source.JWT_SECRET);
+    overrides.jwtSecret ?? normalizeOptionalString(source.JWT_SECRET);
   const localUploadDir =
     overrides.localUploadDir ??
     normalizeOptionalString(source.STUDIO_UPLOAD_DIR ?? source.ROCK_UPLOAD_DIR);
@@ -130,8 +130,7 @@ export function loadServerEnv(
     overrides.mysqlDatabase ??
     normalizeOptionalString(source.MYSQL_DATABASE ?? source.STUDIO_DB_NAME);
   const redisHost =
-    overrides.redisHost ??
-    normalizeOptionalString(source.REDIS_HOST);
+    overrides.redisHost ?? normalizeOptionalString(source.REDIS_HOST);
   const redisPort =
     overrides.redisPort ??
     (source.REDIS_PORT ? Number.parseInt(source.REDIS_PORT, 10) : undefined);
@@ -269,17 +268,26 @@ export function loadServerEnv(
   const alipayAppId =
     overrides.alipayAppId ?? normalizeOptionalString(source.ALIPAY_APP_ID);
   const alipayPrivateKey =
-    overrides.alipayPrivateKey ?? normalizeOptionalString(source.ALIPAY_PRIVATE_KEY);
+    overrides.alipayPrivateKey ??
+    normalizeOptionalString(source.ALIPAY_PRIVATE_KEY);
   const alipayPublicKey =
-    overrides.alipayPublicKey ?? normalizeOptionalString(source.ALIPAY_PUBLIC_KEY);
+    overrides.alipayPublicKey ??
+    normalizeOptionalString(source.ALIPAY_PUBLIC_KEY);
   const alipayGatewayUrl =
-    overrides.alipayGatewayUrl ?? normalizeOptionalString(source.ALIPAY_GATEWAY_URL);
+    overrides.alipayGatewayUrl ??
+    normalizeOptionalString(source.ALIPAY_GATEWAY_URL);
   const alipayNotifyUrl =
-    overrides.alipayNotifyUrl ?? normalizeOptionalString(source.ALIPAY_NOTIFY_URL);
+    overrides.alipayNotifyUrl ??
+    normalizeOptionalString(source.ALIPAY_NOTIFY_URL);
   const alipayReturnUrl =
-    overrides.alipayReturnUrl ?? normalizeOptionalString(source.ALIPAY_RETURN_URL);
+    overrides.alipayReturnUrl ??
+    normalizeOptionalString(source.ALIPAY_RETURN_URL);
   const alipaySellerId =
-    overrides.alipaySellerId ?? normalizeOptionalString(source.ALIPAY_SELLER_ID);
+    overrides.alipaySellerId ??
+    normalizeOptionalString(source.ALIPAY_SELLER_ID);
+  const alipayWapEnabled =
+    overrides.alipayWapEnabled ??
+    normalizeOptionalString(source.ALIPAY_WAP_ENABLED);
   const skillsRoot =
     overrides.skillsRoot ?? normalizeOptionalString(source.LOOMIC_SKILLS_ROOT);
   const workerConcurrency =
@@ -406,6 +414,7 @@ export function loadServerEnv(
     ...(alipayNotifyUrl ? { alipayNotifyUrl } : {}),
     ...(alipayReturnUrl ? { alipayReturnUrl } : {}),
     ...(alipaySellerId ? { alipaySellerId } : {}),
+    ...(alipayWapEnabled ? { alipayWapEnabled } : {}),
     ...(skillsRoot ? { skillsRoot } : {}),
     ...(workerConcurrency ? { workerConcurrency } : {}),
     ...(workerImageConcurrency ? { workerImageConcurrency } : {}),

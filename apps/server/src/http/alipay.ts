@@ -45,6 +45,7 @@ export function registerAlipayRoutes(
         workspaceId: viewer.workspace.id,
         userId: user.id,
         packageId,
+        userAgent: request.headers["user-agent"] ?? null,
       });
 
       return reply.code(200).send(result);

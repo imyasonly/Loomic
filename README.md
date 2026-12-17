@@ -422,6 +422,7 @@ Loomic/
 | `ALIPAY_RETURN_URL` | 同步回跳地址（默认 `${LOOMIC_WEB_ORIGIN}/pay/alipay/return`） |
 | `ALIPAY_SELLER_ID` | 可选：商户 PID（2088 开头），用于校验收款方 |
 | `ALIPAY_GATEWAY_URL` | 可选：网关地址（默认正式环境，可切沙箱） |
+| `ALIPAY_WAP_ENABLED` | 可选：手机网站支付开关（默认 `true`，移动端自动走 `alipay.trade.wap.pay`；未签约设为 `false`） |
 
 ### Server & Worker
 

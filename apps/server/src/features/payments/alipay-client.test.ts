@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   type AlipayConfig,
-  buildAlipayPagePayUrl,
+  buildAlipayCashierUrl,
   buildSignContent,
   formatAlipayTimestamp,
+  isMobileUserAgent,
   normalizeAlipayPrivateKey,
   normalizeAlipayPublicKey,
   resolveAlipayConfig,
@@ -41,6 +42,7 @@ const config: AlipayConfig = {
   gatewayUrl: "https://openapi.alipay.com/gateway.do",
   notifyUrl: "https://studio.example.com/api/payments/alipay/notify",
   returnUrl: "https://studio.example.com/pay/alipay/return",
+  wapEnabled: true,
 };
 
 describe("alipay-client key normalization", () => {
@@ -91,6 +93,17 @@ describe("alipay-client key normalization", () => {
     expect(resolved?.returnUrl).toBe(
       "https://studio.example.com/pay/alipay/return",
     );
+    // wap pay defaults to enabled; can be turned off via ALIPAY_WAP_ENABLED=false
+    expect(resolved?.wapEnabled).toBe(true);
+    expect(
+      resolveAlipayConfig({
+        webOrigin: "https://studio.example.com",
+        alipayAppId: "2021",
+        alipayPrivateKey: pemToRawBase64(privatePem),
+        alipayPublicKey: pemToRawBase64(publicPem),
+        alipayWapEnabled: "false",
+      })?.wapEnabled,
+    ).toBe(false);
   });
 });
 
@@ -153,13 +166,55 @@ describe("alipay signing (RSA2)", () => {
   });
 });
 
-describe("buildAlipayPagePayUrl", () => {
-  it("builds a signed alipay.trade.page.pay GET URL", () => {
-    const url = buildAlipayPagePayUrl(config, {
+describe("isMobileUserAgent", () => {
+  it("detects mobile browsers (iPhone / Android / HarmonyOS / iPadOS)", () => {
+    expect(
+      isMobileUserAgent(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe(true);
+    expect(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toBe(true);
+    expect(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Phone; OpenHarmony 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 ArkWeb/4.1.6.1 Mobile",
+      ),
+    ).toBe(true);
+    expect(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe(true);
+  });
+
+  it("treats desktop browsers and empty UA as non-mobile", () => {
+    expect(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      ),
+    ).toBe(false);
+    expect(
+      isMobileUserAgent(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      ),
+    ).toBe(false);
+    expect(isMobileUserAgent("")).toBe(false);
+    expect(isMobileUserAgent(null)).toBe(false);
+    expect(isMobileUserAgent(undefined)).toBe(false);
+  });
+});
+
+describe("buildAlipayCashierUrl", () => {
+  it("builds a signed alipay.trade.page.pay GET URL for desktop (page)", () => {
+    const url = buildAlipayCashierUrl(config, {
       outTradeNo: "RWABC123",
       totalAmount: "10.00",
       subject: "即浪工坊积分充值 100 积分",
       timeoutExpress: "30m",
+      scene: "page",
     });
     const parsed = new URL(url);
     expect(parsed.origin + parsed.pathname).toBe(
@@ -196,5 +251,56 @@ describe("buildAlipayPagePayUrl", () => {
     verifier.update(content, "utf8");
     verifier.end();
     expect(verifier.verify(publicPem, sign, "base64")).toBe(true);
+  });
+
+  it("builds alipay.trade.wap.pay GET URL for mobile (H5) with QUICK_WAP_WAY & quit_url", () => {
+    const url = buildAlipayCashierUrl(config, {
+      outTradeNo: "RWWAP456",
+      totalAmount: "30.00",
+      subject: "即浪工坊积分充值 300 积分",
+      timeoutExpress: "30m",
+      scene: "wap",
+      quitUrl: "https://studio.example.com/pricing",
+    });
+    const q = new URL(url).searchParams;
+    expect(q.get("method")).toBe("alipay.trade.wap.pay");
+    expect(q.get("sign_type")).toBe("RSA2");
+    expect(q.get("notify_url")).toBe(config.notifyUrl);
+    expect(q.get("return_url")).toBe(config.returnUrl);
+
+    const biz = JSON.parse(q.get("biz_content") ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(biz).toMatchObject({
+      out_trade_no: "RWWAP456",
+      product_code: "QUICK_WAP_WAY",
+      total_amount: "30.00",
+      subject: "即浪工坊积分充值 300 积分",
+      timeout_express: "30m",
+      quit_url: "https://studio.example.com/pricing",
+    });
+
+    // Signature still covers method/biz_content/sign_type exactly like page.pay
+    const requestParams: Record<string, string> = {};
+    q.forEach((value, key) => {
+      requestParams[key] = value;
+    });
+    const sign = requestParams.sign ?? "";
+    const verifier = crypto.createVerify("RSA-SHA256");
+    verifier.update(buildSignContent(requestParams, ["sign"]), "utf8");
+    verifier.end();
+    expect(verifier.verify(publicPem, sign, "base64")).toBe(true);
+  });
+
+  it("defaults to page.pay when scene is omitted", () => {
+    const url = buildAlipayCashierUrl(config, {
+      outTradeNo: "RWDEF789",
+      totalAmount: "10.00",
+      subject: "即浪工坊积分充值 100 积分",
+    });
+    expect(new URL(url).searchParams.get("method")).toBe(
+      "alipay.trade.page.pay",
+    );
   });
 });

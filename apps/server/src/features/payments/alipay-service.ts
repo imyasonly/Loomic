@@ -5,7 +5,9 @@ import type { ServerEnv } from "../../config/env.js";
 import type { AdminSupabaseClient } from "../../supabase/admin.js";
 import {
   type AlipayConfig,
-  buildAlipayPagePayUrl,
+  type AlipayPayScene,
+  buildAlipayCashierUrl,
+  isMobileUserAgent,
   resolveAlipayConfig,
   verifyAlipaySign,
 } from "./alipay-client.js";
@@ -56,6 +58,8 @@ export type CreateAlipayOrderResult = {
   credits: number;
   amountCny: number;
   subject: string;
+  /** Which Alipay product the cashier URL targets: page (PC) or wap (H5) */
+  scene: AlipayPayScene;
 };
 
 export type AlipayService = {
@@ -64,6 +68,8 @@ export type AlipayService = {
     workspaceId: string;
     userId: string;
     packageId: string;
+    /** Browser User-Agent, used to pick wap.pay for mobile browsers */
+    userAgent?: string | null;
   }): Promise<CreateAlipayOrderResult>;
   /** Verify and process an async notify (form params). Returns true when acked with `success`. */
   handleNotify(params: Record<string, string>): Promise<boolean>;
@@ -92,6 +98,7 @@ type EnvSlice = Pick<
   | "alipayNotifyUrl"
   | "alipayReturnUrl"
   | "alipaySellerId"
+  | "alipayWapEnabled"
 >;
 
 const SUCCESS_TRADE_STATUSES = new Set(["TRADE_SUCCESS", "TRADE_FINISHED"]);
@@ -180,8 +187,11 @@ export function createAlipayService(options: {
   return {
     isConfigured: Boolean(config),
 
-    async createOrder({ workspaceId, userId, packageId }) {
+    async createOrder({ workspaceId, userId, packageId, userAgent }) {
       const cfg = requireConfig();
+      // Mobile H5 browsers (portrait / touch) go through 手机网站支付; PC uses 电脑网站支付.
+      const scene: AlipayPayScene =
+        cfg.wapEnabled && isMobileUserAgent(userAgent) ? "wap" : "page";
       const packages: CreditPackage[] =
         await loadCreditPackages(getAdminClient);
       const pkg = packages.find((item) => item.id === packageId);
@@ -220,12 +230,14 @@ export function createAlipayService(options: {
 
       let payUrl: string;
       try {
-        payUrl = buildAlipayPagePayUrl(cfg, {
+        payUrl = buildAlipayCashierUrl(cfg, {
           outTradeNo,
           totalAmount: amountText,
           subject,
           body: `积分充值 ${pkg.credits} 积分`,
           timeoutExpress: "30m",
+          scene,
+          quitUrl: `${options.env.webOrigin.replace(/\/+$/, "")}/pricing`,
         });
       } catch (error) {
         throw new AlipayServiceError(
@@ -244,6 +256,7 @@ export function createAlipayService(options: {
         credits: pkg.credits,
         amountCny: pkg.amountCny,
         subject,
+        scene,
       };
     },
 

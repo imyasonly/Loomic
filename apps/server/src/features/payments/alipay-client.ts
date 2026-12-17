@@ -1,4 +1,4 @@
-// @credits-system — Alipay OpenAPI client (RSA2 key mode, 电脑网站支付 alipay.trade.page.pay)
+// @credits-system — Alipay OpenAPI client (RSA2 key mode, 电脑/手机网站支付 page.pay & wap.pay)
 // Uses Node built-in crypto only — no third-party SDK dependency required.
 import crypto from "node:crypto";
 
@@ -13,9 +13,14 @@ export type AlipayConfig = {
   returnUrl: string;
   /** Optional: merchant PID (2088...) used to verify seller_id on notifications */
   sellerId?: string;
+  /** Use 手机网站支付 (alipay.trade.wap.pay) for mobile browsers. Needs 手机网站支付 signed. */
+  wapEnabled: boolean;
 };
 
-export type AlipayPagePayInput = {
+/** "page" = 电脑网站支付, "wap" = 手机网站支付 (H5) */
+export type AlipayPayScene = "page" | "wap";
+
+export type AlipayCashierInput = {
   outTradeNo: string;
   /** Yuan amount with 2 decimals, e.g. "10.00" */
   totalAmount: string;
@@ -23,6 +28,10 @@ export type AlipayPagePayInput = {
   body?: string;
   /** e.g. "30m" */
   timeoutExpress?: string;
+  /** Defaults to "page". Use "wap" for mobile browsers. */
+  scene?: AlipayPayScene;
+  /** For wap: where the user lands after quitting the cashier (e.g. /pricing) */
+  quitUrl?: string;
 };
 
 const DEFAULT_ALIPAY_GATEWAY = "https://openapi.alipay.com/gateway.do";
@@ -106,6 +115,30 @@ export function normalizeAlipayPublicKey(raw: string): string {
   throw new Error("ALIPAY_PUBLIC_KEY is not a valid RSA public key");
 }
 
+function parseEnabledFlag(
+  raw: string | undefined,
+  defaultValue: boolean,
+): boolean {
+  if (raw === undefined) return defaultValue;
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return defaultValue;
+  if (["0", "false", "off", "no", "disabled"].includes(normalized))
+    return false;
+  if (["1", "true", "on", "yes", "enabled"].includes(normalized)) return true;
+  return defaultValue;
+}
+
+const MOBILE_UA_PATTERN =
+  /Android|webOS|iPhone|iPod|iPad|BlackBerry|IEMobile|Opera Mini|Windows Phone|HarmonyOS|OpenHarmony|Mobile/i;
+
+/** Best-effort mobile browser detection used to pick wap.pay vs page.pay. */
+export function isMobileUserAgent(
+  userAgent: string | null | undefined,
+): boolean {
+  if (!userAgent) return false;
+  return MOBILE_UA_PATTERN.test(userAgent);
+}
+
 /**
  * Build Alipay config from environment fields. Returns null when the required
  * credentials are not present (feature stays disabled without crashing boot).
@@ -118,6 +151,7 @@ export function resolveAlipayConfig(env: {
   alipayNotifyUrl?: string | undefined;
   alipayReturnUrl?: string | undefined;
   alipaySellerId?: string | undefined;
+  alipayWapEnabled?: string | undefined;
   webOrigin: string;
 }): AlipayConfig | null {
   const appId = env.alipayAppId?.trim();
@@ -142,6 +176,7 @@ export function resolveAlipayConfig(env: {
       ...(env.alipaySellerId?.trim()
         ? { sellerId: env.alipaySellerId.trim() }
         : {}),
+      wapEnabled: parseEnabledFlag(env.alipayWapEnabled, true),
     };
   } catch (error) {
     console.warn(
@@ -222,25 +257,29 @@ export function verifyAlipaySign(
 }
 
 /**
- * Build an `alipay.trade.page.pay` GET URL that redirects the browser to the
- * Alipay cashier. The browser navigates to this URL (no server-side API call).
+ * Build an Alipay cashier GET URL that redirects the browser to Alipay:
+ *  - scene "page": `alipay.trade.page.pay` + FAST_INSTANT_TRADE_PAY (电脑网站支付)
+ *  - scene "wap":  `alipay.trade.wap.pay`  + QUICK_WAP_WAY (手机网站支付)
+ * Both share the same RSA2 signing / notify_url / return_url flow.
  */
-export function buildAlipayPagePayUrl(
+export function buildAlipayCashierUrl(
   config: AlipayConfig,
-  input: AlipayPagePayInput,
+  input: AlipayCashierInput,
 ): string {
+  const isWap = input.scene === "wap";
   const bizContent: Record<string, unknown> = {
     out_trade_no: input.outTradeNo,
-    product_code: "FAST_INSTANT_TRADE_PAY",
+    product_code: isWap ? "QUICK_WAP_WAY" : "FAST_INSTANT_TRADE_PAY",
     total_amount: input.totalAmount,
     subject: input.subject,
   };
   if (input.body) bizContent.body = input.body;
   if (input.timeoutExpress) bizContent.timeout_express = input.timeoutExpress;
+  if (isWap && input.quitUrl) bizContent.quit_url = input.quitUrl;
 
   const params: Record<string, string> = {
     app_id: config.appId,
-    method: "alipay.trade.page.pay",
+    method: isWap ? "alipay.trade.wap.pay" : "alipay.trade.page.pay",
     format: "JSON",
     charset: "utf-8",
     sign_type: "RSA2",
