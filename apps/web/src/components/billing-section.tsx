@@ -15,7 +15,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useCredits } from "@/hooks/use-credits";
 import { useSubscription } from "@/hooks/use-subscription";
 import { useAuth } from "@/lib/auth-context";
-import { DEFAULT_CREDIT_SHOP_URL, redeemPromoCode } from "@/lib/credits-api";
+import { redeemPromoCode } from "@/lib/credits-api";
+import { BuyCreditsDialog } from "@/components/credits/buy-credits-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -26,6 +27,7 @@ export function BillingSection() {
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [buyOpen, setBuyOpen] = useState(false);
 
   // Promo code redemption state
   const [promoCode, setPromoCode] = useState("");
@@ -144,23 +146,17 @@ export function BillingSection() {
 
       {/* Actions */}
       <div className="flex flex-wrap gap-3">
+        <Button variant="default" size="lg" onClick={() => setBuyOpen(true)}>
+          <CreditCard className="mr-1.5 h-4 w-4" />
+          购买积分
+        </Button>
+
         <Link href="/pricing">
-          <Button variant="default" size="lg">
-            <CreditCard className="mr-1.5 h-4 w-4" />
+          <Button variant="outline" size="lg">
+            <Crown className="mr-1.5 h-4 w-4" />
             {isFree ? "积分升级会员" : "更改会员方案"}
           </Button>
         </Link>
-
-        <a
-          href={DEFAULT_CREDIT_SHOP_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Button variant="outline" size="lg">
-            <ExternalLink className="mr-1.5 h-4 w-4" />
-            前往 16688 购买积分码
-          </Button>
-        </a>
 
         {subscription?.customerPortalUrl && (
           <a
@@ -230,6 +226,9 @@ export function BillingSection() {
           </p>
         )}
       </div>
+
+      {/* Buy credits dialog (default Alipay, 16688 optional) */}
+      <BuyCreditsDialog open={buyOpen} onClose={() => setBuyOpen(false)} />
 
       {/* Cancel confirmation dialog */}
       <AnimatePresence>

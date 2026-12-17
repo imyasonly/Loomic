@@ -19,6 +19,7 @@ import {
   CreditServiceError,
   type CreditService,
 } from "../features/credits/credit-service.js";
+import { loadCreditPackages } from "../features/payments/credit-packages.js";
 import type { ViewerService } from "../features/bootstrap/ensure-user-foundation.js";
 import type { AdminSupabaseClient } from "../supabase/admin.js";
 import type { RequestAuthenticator } from "../supabase/user.js";
@@ -73,12 +74,20 @@ export async function registerCreditRoutes(
     creditService: CreditService;
     viewerService: ViewerService;
     getAdminClient?: () => AdminSupabaseClient;
+    isAlipayEnabled?: () => boolean;
   },
 ) {
-  // GET /api/credits/purchase-config — public shop URL & points-based membership pricing
+  // GET /api/credits/purchase-config — public shop URL, packages & points-based membership pricing
   app.get("/api/credits/purchase-config", async (_request, reply) => {
     const cfg = await loadPurchaseConfig(options.getAdminClient);
-    return reply.code(200).send(cfg);
+    const packages = await loadCreditPackages(options.getAdminClient);
+    const alipayEnabled = options.isAlipayEnabled?.() ?? false;
+    return reply.code(200).send({
+      ...cfg,
+      packages,
+      alipayEnabled,
+      defaultChannel: alipayEnabled ? "alipay" : "shop16688",
+    });
   });
 
   // POST /api/credits/upgrade-plan — purchase / upgrade membership using credit balance

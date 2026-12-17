@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, ExternalLink, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { Check, CreditCard, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { BuyCreditsDialog } from "@/components/credits/buy-credits-dialog";
 import { SectionHeader } from "@/components/landing/section-header";
 import { StaggerContainer, scaleUp } from "@/components/landing/motion";
-import { DEFAULT_CREDIT_SHOP_URL } from "@/lib/credits-api";
 
 // ---------------------------------------------------------------------------
 // Pricing plan data (aligned with 1 CNY = 10 credits & /pricing)
@@ -198,6 +199,7 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
 // ---------------------------------------------------------------------------
 
 export function PricingPreview() {
+  const [buyOpen, setBuyOpen] = useState(false);
   return (
     <section id="pricing" className="py-24 md:py-32 relative overflow-hidden">
       {/* Subtle dots grid background */}
@@ -231,17 +233,17 @@ export function PricingPreview() {
           >
             查看完整功能对比与常见问题 →
           </Link>
-          <a
-            href={DEFAULT_CREDIT_SHOP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => setBuyOpen(true)}
             className="inline-flex items-center gap-1 text-foreground font-medium hover:underline underline-offset-4"
           >
-            <ExternalLink className="size-3.5" />
-            前往 16688 购买积分兑换码
-          </a>
+            <CreditCard className="size-3.5" />
+            购买积分（支付宝 / 16688）
+          </button>
         </div>
       </div>
+      <BuyCreditsDialog open={buyOpen} onClose={() => setBuyOpen(false)} />
     </section>
   );
 }

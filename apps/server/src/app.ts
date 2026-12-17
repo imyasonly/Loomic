@@ -65,6 +65,10 @@ import {
   buildVariantMap,
   type PaymentService,
 } from "./features/payments/payment-service.js";
+import {
+  createAlipayService,
+  type AlipayService,
+} from "./features/payments/alipay-service.js";
 import { createAdminGuard } from "./features/admin/admin-auth.js";
 import { createDynamicModelsService } from "./features/admin/dynamic-models-service.js";
 import { createRedisQueueClient } from "./infra/redis-queue.js";
@@ -75,6 +79,7 @@ import { registerHomeLibraryAndStorageRoutes } from "./http/home-library.js";
 import { registerPaymentRoutes } from "./http/payments.js";
 import { registerPaymentWebhookRoute } from "./http/payments-webhook.js";
 import { registerCreditRoutes } from "./http/credits.js";
+import { registerAlipayRoutes } from "./http/alipay.js";
 import { registerFontsRoutes } from "./http/fonts.js";
 import { registerJobRoutes } from "./http/jobs.js";
 import { registerBrandKitRoutes } from "./http/brand-kits.js";
@@ -117,6 +122,7 @@ export type BuildAppOptions = {
   env?: Partial<ServerEnv>;
   jobService?: JobService;
   paymentService?: PaymentService;
+  alipayService?: AlipayService;
   tierGuard?: TierGuard;
   uploadService?: UploadService;
   mockEventDelayMs?: number;
@@ -221,6 +227,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   }
 
   const connectionManager = options.connectionManager ?? new ConnectionManager();
+  const alipayService =
+    options.alipayService ?? createAlipayService({ env, getAdminClient });
   const eventBuffer = new CanvasEventBuffer();
   setInterval(() => eventBuffer.cleanup(), 5 * 60 * 1000);
   const agentRuns = createAgentRunService({
@@ -361,7 +369,14 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     ...(jobService ? { jobService } : {}),
     ...(tierGuard ? { tierGuard } : {}),
   });
-  void registerCreditRoutes(app, { auth, creditService, viewerService, getAdminClient });
+  void registerCreditRoutes(app, {
+    auth,
+    creditService,
+    viewerService,
+    getAdminClient,
+    isAlipayEnabled: () => alipayService.isConfigured,
+  });
+  void registerAlipayRoutes(app, { auth, alipayService, viewerService });
   if (jobService) {
     void registerJobRoutes(app, { auth, creditService, jobService, tierGuard, viewerService });
   }

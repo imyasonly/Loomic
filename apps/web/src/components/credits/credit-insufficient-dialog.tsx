@@ -1,11 +1,12 @@
 // @credits-system — Insufficient credits dialog: shown when balance is too low for a generation
 "use client";
 
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, ExternalLink, Gift, X } from "lucide-react";
+import { AlertTriangle, CreditCard, Gift, X } from "lucide-react";
 import Link from "next/link";
 
-import { DEFAULT_CREDIT_SHOP_URL } from "@/lib/credits-api";
+import { BuyCreditsDialog } from "@/components/credits/buy-credits-dialog";
 
 interface CreditInsufficientDialogProps {
   open: boolean;
@@ -28,8 +29,10 @@ export function CreditInsufficientDialog({
 }: CreditInsufficientDialogProps) {
   const isFree = plan === "free";
   const canClaim = isFree && !dailyClaimed && !!onClaimDaily;
+  const [buyOpen, setBuyOpen] = useState(false);
 
   return (
+    <>
     <AnimatePresence>
       {open && (
         <>
@@ -117,15 +120,14 @@ export function CreditInsufficientDialog({
                   领取每日积分
                 </button>
               )}
-              <a
-                href={DEFAULT_CREDIT_SHOP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => setBuyOpen(true)}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
               >
-                <ExternalLink className="h-4 w-4" />
-                去 16688 购买积分码
-              </a>
+                <CreditCard className="h-4 w-4" />
+                购买积分
+              </button>
               <Link
                 href="/settings?tab=billing#redeem"
                 onClick={onClose}
@@ -146,5 +148,7 @@ export function CreditInsufficientDialog({
         </>
       )}
     </AnimatePresence>
+    <BuyCreditsDialog open={buyOpen} onClose={() => setBuyOpen(false)} />
+    </>
   );
 }

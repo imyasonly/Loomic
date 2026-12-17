@@ -684,6 +684,7 @@ export default function AdminBillingPage() {
               <option value="generation_refund">失败退款</option>
               <option value="admin_adjustment">管理员调账</option>
               <option value="bonus">奖励/兑换码</option>
+              <option value="purchase">购买积分（支付宝）</option>
               <option value="subscription_grant">订阅发放</option>
               <option value="daily_grant">每日领取</option>
             </select>

@@ -415,6 +415,13 @@ Loomic/
 | `LEMONSQUEEZY_WEBHOOK_SECRET` | Webhook HMAC secret |
 | `LEMONSQUEEZY_VARIANT_*_MONTHLY` | Plan variant IDs (monthly) |
 | `LEMONSQUEEZY_VARIANT_*_YEARLY` | Plan variant IDs (yearly) |
+| `ALIPAY_APP_ID` | 支付宝开放平台应用 APPID（需签约电脑网站支付） |
+| `ALIPAY_PRIVATE_KEY` | 应用私钥（RSA2，PKCS8 Base64，可带/不带 PEM 头） |
+| `ALIPAY_PUBLIC_KEY` | 支付宝公钥（不是应用公钥） |
+| `ALIPAY_NOTIFY_URL` | 异步通知地址（默认 `${LOOMIC_WEB_ORIGIN}/api/payments/alipay/notify`） |
+| `ALIPAY_RETURN_URL` | 同步回跳地址（默认 `${LOOMIC_WEB_ORIGIN}/pay/alipay/return`） |
+| `ALIPAY_SELLER_ID` | 可选：商户 PID（2088 开头），用于校验收款方 |
+| `ALIPAY_GATEWAY_URL` | 可选：网关地址（默认正式环境，可切沙箱） |
 
 ### Server & Worker
 

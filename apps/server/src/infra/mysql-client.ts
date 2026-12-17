@@ -32,6 +32,7 @@ const AUTO_UUID_ID_TABLES = new Set([
   "admin_audit_logs",
   "provider_credentials",
   "promo_code_redemptions",
+  "alipay_orders",
 ]);
 
 const BOOLEAN_COLUMNS = new Set([
@@ -59,6 +60,7 @@ const JSON_COLUMNS = new Set([
   "before_state",
   "after_state",
   "value",
+  "raw_notify",
   "user_metadata",
 ]);
 

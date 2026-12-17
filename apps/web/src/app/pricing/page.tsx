@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Gift, Settings, Sparkles } from "lucide-react";
+import { CreditCard, ExternalLink, Gift, Settings, Sparkles } from "lucide-react";
 
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -10,6 +10,7 @@ import {
   fetchPurchaseConfig,
   upgradePlanWithCredits,
 } from "@/lib/credits-api";
+import { BuyCreditsDialog } from "@/components/credits/buy-credits-dialog";
 import { useCredits } from "@/hooks/use-credits";
 import { useSubscription } from "@/hooks/use-subscription";
 
@@ -25,6 +26,7 @@ import { PricingCTA } from "./components/pricing-cta";
 export default function PricingPage() {
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>("monthly");
   const [shopUrl, setShopUrl] = useState(DEFAULT_CREDIT_SHOP_URL);
+  const [buyOpen, setBuyOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -98,14 +100,22 @@ export default function PricingPage() {
               </span>
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => setBuyOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <CreditCard className="h-3.5 w-3.5" />
+            购买积分
+          </button>
           <a
             href={shopUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            前往 16688 购买积分码
+            16688 商城
           </a>
           <Link
             href="/settings?tab=billing#redeem"
@@ -137,11 +147,19 @@ export default function PricingPage() {
             <p>{feedback.message}</p>
             {feedback.isInsufficient && (
               <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBuyOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  购买积分（支付宝）
+                </button>
                 <a
                   href={shopUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   去 16688 购买积分兑换码
@@ -178,6 +196,8 @@ export default function PricingPage() {
         <PricingFAQ />
         <PricingCTA />
       </main>
+
+      <BuyCreditsDialog open={buyOpen} onClose={() => setBuyOpen(false)} />
     </div>
   );
 }

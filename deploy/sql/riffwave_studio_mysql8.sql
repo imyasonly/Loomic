@@ -326,6 +326,30 @@ CREATE TABLE IF NOT EXISTS `payment_events` (
   KEY `idx_pe_workspace` (`workspace_id`, `created_at` DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Alipay 积分充值订单（RSA2 公钥模式 · 电脑网站支付）
+CREATE TABLE IF NOT EXISTS `alipay_orders` (
+  `id` CHAR(36) NOT NULL,
+  `out_trade_no` VARCHAR(64) NOT NULL,
+  `workspace_id` CHAR(36) NOT NULL,
+  `user_id` CHAR(36) DEFAULT NULL,
+  `package_id` VARCHAR(64) DEFAULT NULL,
+  `subject` VARCHAR(255) NOT NULL,
+  `credits` INT NOT NULL,
+  `amount_cny` DECIMAL(10,2) NOT NULL,
+  `status` ENUM('pending', 'paid', 'closed', 'failed') NOT NULL DEFAULT 'pending',
+  `trade_no` VARCHAR(64) DEFAULT NULL,
+  `buyer_id` VARCHAR(128) DEFAULT NULL,
+  `paid_at` DATETIME(3) DEFAULT NULL,
+  `raw_notify` JSON DEFAULT NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ao_out_trade_no` (`out_trade_no`),
+  KEY `idx_ao_workspace` (`workspace_id`, `created_at` DESC),
+  KEY `idx_ao_status` (`status`),
+  CONSTRAINT `fk_ao_workspace` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 9. Skills Marketplace -------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `skills` (
   `id` CHAR(36) NOT NULL,

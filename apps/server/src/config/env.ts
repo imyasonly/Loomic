@@ -82,6 +82,13 @@ export type ServerEnv = {
   lemonSqueezyVariantUltraYearly?: string;
   lemonSqueezyVariantBusinessMonthly?: string;
   lemonSqueezyVariantBusinessYearly?: string;
+  alipayAppId?: string;
+  alipayPrivateKey?: string;
+  alipayPublicKey?: string;
+  alipayGatewayUrl?: string;
+  alipayNotifyUrl?: string;
+  alipayReturnUrl?: string;
+  alipaySellerId?: string;
   skillsRoot?: string;
   webOrigin: string;
   workerConcurrency?: number;
@@ -259,6 +266,20 @@ export function loadServerEnv(
   const lemonSqueezyVariantBusinessYearly =
     overrides.lemonSqueezyVariantBusinessYearly ??
     normalizeOptionalString(source.LEMONSQUEEZY_VARIANT_BUSINESS_YEARLY);
+  const alipayAppId =
+    overrides.alipayAppId ?? normalizeOptionalString(source.ALIPAY_APP_ID);
+  const alipayPrivateKey =
+    overrides.alipayPrivateKey ?? normalizeOptionalString(source.ALIPAY_PRIVATE_KEY);
+  const alipayPublicKey =
+    overrides.alipayPublicKey ?? normalizeOptionalString(source.ALIPAY_PUBLIC_KEY);
+  const alipayGatewayUrl =
+    overrides.alipayGatewayUrl ?? normalizeOptionalString(source.ALIPAY_GATEWAY_URL);
+  const alipayNotifyUrl =
+    overrides.alipayNotifyUrl ?? normalizeOptionalString(source.ALIPAY_NOTIFY_URL);
+  const alipayReturnUrl =
+    overrides.alipayReturnUrl ?? normalizeOptionalString(source.ALIPAY_RETURN_URL);
+  const alipaySellerId =
+    overrides.alipaySellerId ?? normalizeOptionalString(source.ALIPAY_SELLER_ID);
   const skillsRoot =
     overrides.skillsRoot ?? normalizeOptionalString(source.LOOMIC_SKILLS_ROOT);
   const workerConcurrency =
@@ -378,6 +399,13 @@ export function loadServerEnv(
     ...(lemonSqueezyVariantBusinessYearly
       ? { lemonSqueezyVariantBusinessYearly }
       : {}),
+    ...(alipayAppId ? { alipayAppId } : {}),
+    ...(alipayPrivateKey ? { alipayPrivateKey } : {}),
+    ...(alipayPublicKey ? { alipayPublicKey } : {}),
+    ...(alipayGatewayUrl ? { alipayGatewayUrl } : {}),
+    ...(alipayNotifyUrl ? { alipayNotifyUrl } : {}),
+    ...(alipayReturnUrl ? { alipayReturnUrl } : {}),
+    ...(alipaySellerId ? { alipaySellerId } : {}),
     ...(skillsRoot ? { skillsRoot } : {}),
     ...(workerConcurrency ? { workerConcurrency } : {}),
     ...(workerImageConcurrency ? { workerImageConcurrency } : {}),

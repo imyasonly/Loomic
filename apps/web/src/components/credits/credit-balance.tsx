@@ -4,10 +4,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sparkles, Plus, ChevronRight, Zap, Gift, ExternalLink } from "lucide-react";
+import { Sparkles, Plus, ChevronRight, Zap, Gift, CreditCard } from "lucide-react";
 import Link from "next/link";
 import { useCredits } from "@/hooks/use-credits";
-import { DEFAULT_CREDIT_SHOP_URL } from "@/lib/credits-api";
+import { BuyCreditsDialog } from "@/components/credits/buy-credits-dialog";
 
 // ── Animated number display ──────────────────────────────────
 
@@ -60,6 +60,7 @@ export function CreditBalance() {
     useCredits();
 
   const [open, setOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -225,20 +226,21 @@ export function CreditBalance() {
                 </div>
               )}
 
-              {/* Buy credit code on 16688 */}
-              <a
-                href={DEFAULT_CREDIT_SHOP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setOpen(false)}
+              {/* Buy credits: 默认支付宝支付，可切换 16688 */}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setBuyOpen(true);
+                }}
                 className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
               >
                 <span className="flex items-center gap-2">
-                  <ExternalLink className="h-4 w-4 text-muted-foreground" />
-                  购买积分码
+                  <CreditCard className="h-4 w-4 text-muted-foreground" />
+                  购买积分
                 </span>
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </a>
+              </button>
 
               {/* Redeem promo code link */}
               <Link
@@ -272,6 +274,8 @@ export function CreditBalance() {
           </AnimatePresence>,
           document.body,
         )}
+
+      <BuyCreditsDialog open={buyOpen} onClose={() => setBuyOpen(false)} />
     </>
   );
 }

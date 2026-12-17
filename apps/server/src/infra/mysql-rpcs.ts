@@ -471,6 +471,116 @@ export async function executeMySqlRpc(
         return { data: [res], error: null };
       }
 
+      case "settle_alipay_order": {
+        const outTradeNo = String(params.p_out_trade_no ?? "").trim();
+        const tradeNo = params.p_trade_no ? String(params.p_trade_no) : null;
+        const buyerId = params.p_buyer_id ? String(params.p_buyer_id) : null;
+        const paidAmount = Number(params.p_amount);
+        const expectedWorkspaceId = params.p_workspace_id
+          ? String(params.p_workspace_id)
+          : null;
+        const rawNotifyRaw = params.p_raw_notify;
+        const rawNotify =
+          typeof rawNotifyRaw === "string"
+            ? rawNotifyRaw
+            : JSON.stringify(rawNotifyRaw ?? {});
+
+        const res = await withTransaction(pool, async (conn) => {
+          const [orderRows] = (await conn.execute(
+            `SELECT * FROM \`alipay_orders\` WHERE \`out_trade_no\` = ? FOR UPDATE`,
+            [outTradeNo],
+          )) as [Array<Record<string, unknown>>, unknown];
+          const order = orderRows[0];
+          if (!order) throw new Error("ORDER_NOT_FOUND");
+
+          const workspaceId = String(order.workspace_id);
+          if (expectedWorkspaceId && workspaceId !== expectedWorkspaceId) {
+            throw new Error("ORDER_NOT_FOUND");
+          }
+
+          const expectedAmount = Number(order.amount_cny);
+          if (
+            !Number.isFinite(paidAmount) ||
+            Math.abs(paidAmount - expectedAmount) > 0.004
+          ) {
+            throw new Error(
+              `AMOUNT_MISMATCH: expected=${expectedAmount}, paid=${paidAmount}`,
+            );
+          }
+
+          // Idempotent: already settled order only reports the latest balance.
+          if (String(order.status) === "paid") {
+            const [balRows] = (await conn.execute(
+              `SELECT \`balance\` FROM \`credit_balances\` WHERE \`workspace_id\` = ? LIMIT 1`,
+              [workspaceId],
+            )) as [Array<{ balance: number }>, unknown];
+            return {
+              already_paid: 1,
+              credits_granted: Number(order.credits),
+              new_balance: Number(balRows[0]?.balance ?? 0),
+            };
+          }
+
+          await conn.execute(
+            `UPDATE \`alipay_orders\`
+             SET \`status\` = 'paid',
+                 \`trade_no\` = COALESCE(?, \`trade_no\`),
+                 \`buyer_id\` = COALESCE(?, \`buyer_id\`),
+                 \`paid_at\` = COALESCE(\`paid_at\`, CURRENT_TIMESTAMP(3)),
+                 \`raw_notify\` = ?,
+                 \`updated_at\` = CURRENT_TIMESTAMP(3)
+             WHERE \`out_trade_no\` = ?`,
+            [tradeNo, buyerId, rawNotify, outTradeNo],
+          );
+
+          await conn.execute(
+            `INSERT IGNORE INTO \`credit_balances\` (\`id\`, \`workspace_id\`, \`balance\`, \`version\`) VALUES (?, ?, 0, 0)`,
+            [randomUUID(), workspaceId],
+          );
+          const [balRows] = (await conn.execute(
+            `SELECT \`balance\` FROM \`credit_balances\` WHERE \`workspace_id\` = ? FOR UPDATE`,
+            [workspaceId],
+          )) as [Array<{ balance: number }>, unknown];
+
+          const credits = Number(order.credits);
+          const nextBalance = Number(balRows[0]?.balance ?? 0) + credits;
+          await conn.execute(
+            `UPDATE \`credit_balances\` SET \`balance\` = ?, \`version\` = \`version\` + 1 WHERE \`workspace_id\` = ?`,
+            [nextBalance, workspaceId],
+          );
+
+          const metadata = {
+            channel: "alipay",
+            out_trade_no: outTradeNo,
+            trade_no: tradeNo,
+            package_id: order.package_id ?? null,
+            amount_cny: expectedAmount,
+          };
+          await conn.execute(
+            `INSERT INTO \`credit_transactions\`
+             (\`id\`, \`workspace_id\`, \`user_id\`, \`transaction_type\`, \`amount\`, \`balance_after\`, \`description\`, \`metadata\`)
+             VALUES (?, ?, ?, 'purchase', ?, ?, ?, ?)`,
+            [
+              randomUUID(),
+              workspaceId,
+              order.user_id ? String(order.user_id) : null,
+              credits,
+              nextBalance,
+              `支付宝购买积分（${credits} 积分 / ¥${expectedAmount.toFixed(2)}）`,
+              JSON.stringify(metadata),
+            ],
+          );
+
+          return {
+            already_paid: 0,
+            credits_granted: credits,
+            new_balance: nextBalance,
+          };
+        });
+
+        return { data: [res], error: null };
+      }
+
       default:
         return {
           data: null,
