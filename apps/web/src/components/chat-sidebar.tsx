@@ -26,7 +26,6 @@ import { useImageModelPreference } from "../hooks/use-image-model-preference";
 import { useVideoModelPreference } from "../hooks/use-video-model-preference";
 import type { WebSocketHandle } from "../hooks/use-websocket";
 import { fetchBrandKit } from "../lib/brand-kit-api";
-import { claimDailyCredits } from "../lib/credits-api";
 import { fetchImageModels, fetchWorkspaceSkills, saveMessage } from "../lib/server-api";
 import type { CanvasSelectedElement } from "./canvas-editor";
 import {
@@ -151,8 +150,6 @@ export function ChatSidebar({
     open: boolean;
     currentBalance: number;
     requiredAmount: number;
-    plan: string;
-    dailyClaimed: boolean;
   } | null>(null);
   const chatInputRef = useRef<import("./chat-input").ChatInputHandle>(null);
 
@@ -524,8 +521,6 @@ export function ChatSidebar({
                 open: true,
                 currentBalance: event.currentBalance ?? 0,
                 requiredAmount: event.requiredAmount ?? 0,
-                plan: event.plan ?? "free",
-                dailyClaimed: event.dailyClaimed ?? false,
               });
             } else {
               // model_not_accessible, resolution_not_allowed, concurrency_limit
@@ -1041,11 +1036,6 @@ export function ChatSidebar({
       onClose={() => setCreditDialog(null)}
       currentBalance={creditDialog.currentBalance}
       requiredAmount={creditDialog.requiredAmount}
-      plan={creditDialog.plan}
-      dailyClaimed={creditDialog.dailyClaimed}
-      onClaimDaily={async () => {
-        await claimDailyCredits(accessTokenRef.current);
-      }}
     />
   );
 

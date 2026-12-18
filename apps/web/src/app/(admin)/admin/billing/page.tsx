@@ -686,7 +686,7 @@ export default function AdminBillingPage() {
               <option value="bonus">奖励/兑换码</option>
               <option value="purchase">购买积分（支付宝）</option>
               <option value="subscription_grant">订阅发放</option>
-              <option value="daily_grant">每日领取</option>
+              <option value="daily_grant">每日签到</option>
             </select>
           </div>
           <div className="overflow-x-auto rounded-xl border border-border bg-card">

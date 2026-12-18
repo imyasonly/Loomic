@@ -1,20 +1,23 @@
-// @credits-system — React hook for credit balance, daily claim, and auto-refresh on focus
+// @credits-system — React hook for credit balance, daily check-in, and auto-refresh on focus
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CreditBalanceResponse } from "@loomic/shared";
+import type {
+  CreditBalanceResponse,
+  DailyCheckInResponse,
+} from "@loomic/shared";
 import { useAuth } from "@/lib/auth-context";
-import { fetchCredits, claimDailyCredits } from "@/lib/credits-api";
+import { checkInDailyCredits, fetchCredits } from "@/lib/credits-api";
 
 interface UseCreditsReturn {
   balance: number;
   plan: string;
-  dailyClaimed: boolean;
   limits: CreditBalanceResponse["limits"] | null;
+  dailyCheckIn: { claimed: boolean; amount: number | null };
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
-  claimDaily: () => Promise<boolean>;
+  checkIn: () => Promise<DailyCheckInResponse | null>;
 }
 
 export function useCredits(): UseCreditsReturn {
@@ -60,33 +63,32 @@ export function useCredits(): UseCreditsReturn {
     return () => document.removeEventListener("visibilitychange", handler);
   }, [refresh]);
 
-  const claimDaily = useCallback(async (): Promise<boolean> => {
+  const checkIn = useCallback(async (): Promise<DailyCheckInResponse | null> => {
     const token = accessTokenRef.current;
-    if (!token) return false;
+    if (!token) return null;
     try {
-      const result = await claimDailyCredits(token);
-      if (result.success) {
-        await refresh();
-        return true;
-      }
-      setError(result.message ?? "Claim failed");
-      return false;
+      const result = await checkInDailyCredits(token);
+      await refresh();
+      return result;
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to claim daily credits",
+        err instanceof Error ? err.message : "Failed to check in for daily credits",
       );
-      return false;
+      return null;
     }
   }, [refresh]);
 
   return {
     balance: data?.balance ?? 0,
     plan: data?.plan ?? "free",
-    dailyClaimed: data?.dailyClaimed ?? false,
     limits: data?.limits ?? null,
+    dailyCheckIn: data?.dailyCheckIn ?? {
+      claimed: data?.dailyClaimed ?? false,
+      amount: null,
+    },
     loading,
     error,
     refresh,
-    claimDaily,
+    checkIn,
   };
 }

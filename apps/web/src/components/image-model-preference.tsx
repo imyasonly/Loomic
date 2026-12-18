@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Lock, Zap } from "lucide-react";
+import { Zap } from "lucide-react";
 
 import type { ImageModelInfo } from "../lib/server-api";
 import type { VideoModelInfo } from "../lib/server-api";
@@ -11,6 +11,7 @@ import { fetchImageModels, fetchVideoModels } from "../lib/server-api";
 import { useAuth } from "../lib/auth-context";
 import { useImageModelPreference } from "../hooks/use-image-model-preference";
 import { useVideoModelPreference } from "../hooks/use-video-model-preference";
+import { ModelTierBadge } from "./credits/model-tier-badge";
 
 export function ImageModelPreferencePopover({
   open,
@@ -207,12 +208,7 @@ export function ImageModelPreferencePopover({
                 <div className="flex flex-1 flex-col">
                   <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
                     {m.displayName}
-                    {m.accessible === false && (
-                      <span className="inline-flex items-center gap-0.5 rounded px-1 py-px text-[9px] font-semibold uppercase leading-tight tracking-wider bg-muted text-muted-foreground">
-                        <Lock className="h-2.5 w-2.5" />
-                        {m.minTier ?? "PRO"}
-                      </span>
-                    )}
+                    <ModelTierBadge minTier={m.minTier} locked={isLocked} />
                   </span>
                   <span className="flex items-center gap-1.5 text-[11px] leading-tight text-muted-foreground">
                     {m.description}

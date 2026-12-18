@@ -11,7 +11,6 @@ export interface PricingTier {
   description: string;
   monthlyPrice: number;
   yearlyPrice: number; // per month
-  credits: number;
   creditLabel: string;
   badge?: string;
   highlighted?: boolean;
@@ -47,8 +46,7 @@ export const pricingTiers: PricingTier[] = [
     description: "体验 AI 创作的魔力",
     monthlyPrice: 0,
     yearlyPrice: 0,
-    credits: 1500,
-    creditLabel: "50 积分/天",
+    creditLabel: "首次注册赠送体验积分",
     features: [
       "3 款基础图片模型",
       "最高 1K 分辨率",
@@ -66,7 +64,6 @@ export const pricingTiers: PricingTier[] = [
     description: "个人创作者的起点",
     monthlyPrice: 99,
     yearlyPrice: 990,
-    credits: 1200,
     creditLabel: "折合 ¥9.9/月 · 解锁进阶生图模型",
     features: [
       "全部图片模型",
@@ -86,7 +83,6 @@ export const pricingTiers: PricingTier[] = [
     description: "专业设计师的首选",
     monthlyPrice: 299,
     yearlyPrice: 2990,
-    credits: 5000,
     creditLabel: "折合 ¥29.9/月 · 解锁全部生图 + 视频模型",
     badge: "最受欢迎",
     highlighted: true,
@@ -109,7 +105,6 @@ export const pricingTiers: PricingTier[] = [
     description: "团队与高产出工作室",
     monthlyPrice: 699,
     yearlyPrice: 6990,
-    credits: 15000,
     creditLabel: "折合 ¥69.9/月 · 解锁 4K 超清 + 8 并发",
     badge: "最划算",
     features: [
@@ -132,7 +127,6 @@ export const pricingTiers: PricingTier[] = [
     description: "规模化创意生产",
     monthlyPrice: 1990,
     yearlyPrice: 19900,
-    credits: 50000,
     creditLabel: "折合 ¥199/月 · 企业级 12 并发 + 无限项目",
     features: [
       "一切 Ultra 功能",
@@ -179,16 +173,32 @@ export const featureCategories: FeatureCategory[] = [
     name: "积分与用量",
     features: [
       {
-        name: "月积分",
-        tiers: { free: "50/天", starter: "1,200", pro: "5,000", ultra: "15,000", business: "50,000" },
+        name: "每日签到积分",
+        tiers: {
+          free: false,
+          starter: "随机 1–10 积分",
+          pro: "随机 1–10 积分",
+          ultra: "随机 1–10 积分",
+          business: "随机 1–10 积分",
+        },
       },
       {
-        name: "积分充值折扣",
-        tiers: { free: false, starter: false, pro: "10%", ultra: "15%", business: "20%" },
+        name: "积分获取方式",
+        tiers: {
+          free: "首次注册赠送 + 充值 / 兑换码",
+          starter: "每日签到 + 充值 / 兑换码",
+          pro: "每日签到 + 充值 / 兑换码",
+          ultra: "每日签到 + 充值 / 兑换码",
+          business: "每日签到 + 充值 / 兑换码",
+        },
+      },
+      {
+        name: "积分消耗",
+        tiers: { free: "按生成扣减", starter: "按生成扣减", pro: "按生成扣减", ultra: "按生成扣减", business: "按生成扣减" },
       },
       {
         name: "积分有效期",
-        tiers: { free: "当日", starter: "当月", pro: "当月", ultra: "当月", business: "当月" },
+        tiers: { free: "长期有效", starter: "长期有效", pro: "长期有效", ultra: "长期有效", business: "长期有效" },
       },
     ],
   },
@@ -238,39 +248,44 @@ export const featureCategories: FeatureCategory[] = [
 
 export const faqItems: FAQItem[] = [
   {
+    question: "开通会员会赠送积分吗？",
+    answer:
+      "不会。会员开通仅解锁对应等级的模型与功能使用权限（可用模型、分辨率、并发任务、项目数量等），不赠送积分，也没有每日或每月自动发放积分。积分仅在首次注册时赠送一次体验积分；Starter 及以上会员每日签到可随机获得 1–10 积分（高额概率较低），也可通过充值或兑换码获取，按实际生成消耗扣减。",
+  },
+  {
     question: "积分是如何计算的？",
     answer:
-      "每次生成操作消耗不同数量的积分。标准图片生成约消耗 5 积分，HD 图片约 10 积分，标准视频（5秒）约 40 积分。使用更高端的 AI 模型或更高分辨率会消耗更多积分。",
+      "每次生成按所选模型与规格扣减积分，界面会提前显示本次所需积分。标准图片约消耗 5 积分，高清图片约 10 积分，视频按模型、时长与分辨率计费。使用更高端的 AI 模型或更高分辨率会消耗更多积分。",
   },
   {
     question: "未使用的积分会累积吗？",
     answer:
-      "订阅积分在每个计费周期重置，不会累积到下月。但通过充值购买的额外积分永不过期，可以一直使用。",
+      "会。通过首次注册赠送、每日签到、充值、兑换码或活动获得的积分会保留在账户余额中，长期有效，不随会员到期或计费周期清零；会员到期只影响模型与功能的使用权限，不影响账户内剩余积分。",
   },
   {
     question: "可以随时升级或降级吗？",
     answer:
-      "随时可以升级，我们会按比例计算差价。降级将在当前计费周期结束后生效。升级后立即获得新套餐的全部功能和积分。",
+      "可以随时使用积分开通或切换到其他会员方案，切换后立即解锁对应等级的模型与功能权限；积分按实际生成消耗另行扣减。",
   },
   {
     question: "年付方案如何计费？",
     answer:
-      "年付方案按年一次性支付，相当于每月价格的约 75 折（节省约 25%）。年付方案同样享受所有功能，积分按月重置。",
+      "年付方案按年一次性扣除对应积分（例如 Starter 990 积分/年），开通 365 天会员权限。年付同样只解锁对应期限的使用权限，不提供每日或每月积分发放。",
   },
   {
     question: "团队席位如何工作？",
     answer:
-      "Ultra 和 Business 套餐包含团队席位。每位团队成员共享套餐积分池，可独立创建项目和使用品牌套件。需要更多席位可联系我们。",
+      "Ultra 和 Business 套餐包含团队席位，成员可独立创建项目和使用品牌套件。积分按工作区余额统一扣减。需要更多席位可联系我们。",
   },
   {
     question: "支持哪些支付方式？",
     answer:
-      "我们通过 Stripe 接受所有主流信用卡和借记卡（Visa、Mastercard、American Express）。中国用户还可使用支付宝支付。",
+      "支持支付宝在线充值积分，也可通过 16688 商城购买积分兑换码后在站内兑换。",
   },
   {
     question: "如何申请退款？",
     answer:
-      "如果在订阅后 7 天内未使用任何积分，可以申请全额退款。超过 7 天或已使用积分的情况不支持退款。请通过客服邮件提交退款申请。",
+      "积分充值、兑换与会员开通一经完成即时生效。如遇支付、到账或会员权益异常，请通过客服邮箱联系我们核实处理。",
   },
 ];
 

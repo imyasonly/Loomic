@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { getVideoCreditCost } from "./credits.js";
+import {
+  DAILY_CHECKIN_REWARDS,
+  getVideoCreditCost,
+  rollDailyCheckInReward,
+} from "./credits.js";
 
 describe("getVideoCreditCost", () => {
   it("preserves base-plus-duration pricing for existing models", () => {
@@ -44,5 +48,29 @@ describe("getVideoCreditCost", () => {
 
   it("retains the default fallback for unknown models", () => {
     expect(getVideoCreditCost("unknown/model", 5, "720p")).toBe(80);
+  });
+});
+
+describe("rollDailyCheckInReward", () => {
+  it("keeps rewards within 1–10 credits and makes 10 rare", () => {
+    expect(DAILY_CHECKIN_REWARDS.map((reward) => reward.credits)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    const totalWeight = DAILY_CHECKIN_REWARDS.reduce(
+      (sum, reward) => sum + reward.weight,
+      0,
+    );
+    expect(totalWeight).toBe(1000);
+    const tenReward = DAILY_CHECKIN_REWARDS.find(
+      (reward) => reward.credits === 10,
+    );
+    expect((tenReward?.weight ?? 0) / totalWeight).toBeLessThanOrEqual(0.02);
+  });
+
+  it("maps boundary rolls to the expected reward", () => {
+    expect(rollDailyCheckInReward(() => 0)).toBe(1);
+    expect(rollDailyCheckInReward(() => 0.9849)).toBe(9);
+    expect(rollDailyCheckInReward(() => 0.985)).toBe(10);
+    expect(rollDailyCheckInReward(() => 0.999999)).toBe(10);
   });
 });

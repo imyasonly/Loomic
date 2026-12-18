@@ -2,9 +2,10 @@
 import type {
   BillingPeriod,
   CreditTransaction,
+  DailyCheckInResponse,
   SubscriptionPlan,
 } from "@loomic/shared";
-import { PLAN_CONFIGS } from "@loomic/shared";
+import { PLAN_CONFIGS, rollDailyCheckInReward } from "@loomic/shared";
 
 import type { AdminSupabaseClient } from "../../supabase/admin.js";
 
@@ -38,6 +39,8 @@ export type BalanceInfo = {
   balance: number;
   plan: SubscriptionPlan;
   dailyClaimed: boolean;
+  /** Credits granted by today's daily check-in, or null if not checked in yet. */
+  dailyCheckInAmount: number | null;
 };
 
 export type SubscriptionInfo = {
@@ -66,9 +69,7 @@ export type CreditService = {
     jobId: string,
     description?: string,
   ): Promise<string>;
-  claimDailyCredits(
-    workspaceId: string,
-  ): Promise<{ success: boolean; balance?: number }>;
+  dailyCheckIn(workspaceId: string): Promise<DailyCheckInResponse>;
   getTransactions(
     workspaceId: string,
     limit?: number,
@@ -100,9 +101,9 @@ export function createCreditService(options: {
             .maybeSingle(),
           admin
             .from("daily_credit_claims")
-            .select("id")
+            .select("amount")
             .eq("workspace_id", workspaceId)
-            .eq("claim_date", new Date().toISOString().slice(0, 10))
+            .eq("claim_date", getCheckInDate())
             .maybeSingle(),
         ]);
 
@@ -114,10 +115,16 @@ export function createCreditService(options: {
         );
       }
 
+      const dailyCheckInAmount =
+        dailyClaimResult.data?.amount != null
+          ? Number(dailyClaimResult.data.amount)
+          : null;
+
       return {
         balance: balanceResult.data?.balance ?? 0,
         plan: (subscriptionResult.data?.plan as SubscriptionPlan) ?? "free",
-        dailyClaimed: dailyClaimResult.data !== null,
+        dailyClaimed: dailyCheckInAmount !== null,
+        dailyCheckInAmount,
       };
     },
 
@@ -172,61 +179,76 @@ export function createCreditService(options: {
       return data as string;
     },
 
-    async claimDailyCredits(workspaceId) {
+    async dailyCheckIn(workspaceId) {
       const admin = options.getAdminClient();
 
-      // Determine the workspace's plan
-      const { data: sub, error: subError } = await admin
+      // Daily check-in is a paid-membership perk (Starter and above).
+      const { data: subscription, error: subscriptionError } = await admin
         .from("subscriptions")
         .select("plan")
         .eq("workspace_id", workspaceId)
         .maybeSingle();
 
-      if (subError) {
+      if (subscriptionError) {
         throw new CreditServiceError(
           "credit_claim_failed",
-          "Failed to query subscription.",
+          `Failed to query subscription: ${subscriptionError.message}`,
           500,
         );
       }
 
-      const plan = (sub?.plan as SubscriptionPlan) ?? "free";
-      const config = PLAN_CONFIGS[plan];
+      const plan = (subscription?.plan as SubscriptionPlan) ?? "free";
+      if (plan === "free") {
+        const { data: balanceRow } = await admin
+          .from("credit_balances")
+          .select("balance")
+          .eq("workspace_id", workspaceId)
+          .maybeSingle();
 
-      if (config.dailyCredits <= 0) {
-        return { success: false };
+        return {
+          success: false,
+          alreadyCheckedIn: false,
+          amount: null,
+          balance: Number(balanceRow?.balance ?? 0),
+          requiresUpgrade: true,
+          message: "每日签到为 Starter 及以上会员专属权益，升级会员后即可参与。",
+        };
       }
 
-      const { data: claimed, error: claimError } = await admin.rpc(
-        "claim_daily_credits",
-        {
-          p_workspace_id: workspaceId,
-          p_amount: config.dailyCredits,
-        },
-      );
+      const amount = rollDailyCheckInReward();
+      const { data, error } = await admin.rpc("daily_check_in", {
+        p_workspace_id: workspaceId,
+        p_amount: amount,
+        p_claim_date: getCheckInDate(),
+      });
 
-      if (claimError) {
+      if (error) {
         throw new CreditServiceError(
           "credit_claim_failed",
-          `Failed to claim daily credits: ${claimError.message}`,
+          `Failed to check in: ${error.message}`,
           500,
         );
       }
 
-      if (!claimed) {
-        return { success: false };
-      }
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | { claimed?: boolean; amount?: number; balance?: number }
+        | null;
 
-      // Fetch updated balance
-      const { data: balanceRow } = await admin
-        .from("credit_balances")
-        .select("balance")
-        .eq("workspace_id", workspaceId)
-        .maybeSingle();
+      if (!row?.claimed) {
+        return {
+          success: false,
+          alreadyCheckedIn: true,
+          amount: row?.amount != null ? Number(row.amount) : null,
+          balance: Number(row?.balance ?? 0),
+          message: "今日已签到",
+        };
+      }
 
       return {
         success: true,
-        balance: balanceRow?.balance ?? 0,
+        alreadyCheckedIn: false,
+        amount: Number(row.amount ?? amount),
+        balance: Number(row.balance ?? 0),
       };
     },
 
@@ -306,4 +328,13 @@ export function createCreditService(options: {
       }
     },
   };
+}
+
+/**
+ * Daily check-in resets at midnight China Standard Time (UTC+8), independent
+ * of the server's own timezone.
+ */
+function getCheckInDate(now: Date = new Date()): string {
+  const shifted = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  return shifted.toISOString().slice(0, 10);
 }

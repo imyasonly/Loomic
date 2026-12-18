@@ -1,12 +1,13 @@
 "use client";
 
-import { ImageUp, Lock, Zap } from "lucide-react";
+import { ImageUp, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { ImageModelInfo } from "../../lib/server-api";
 import { fetchImageModels, generateImageDirect } from "../../lib/server-api";
 import { useGenerationErrorHandler } from "../../hooks/use-generation-error-handler";
+import { ModelTierBadge } from "../credits/model-tier-badge";
 import {
   updateImageGeneratorElement,
   resizeImageGeneratorElement,
@@ -328,11 +329,12 @@ export function ImageGeneratorPanel({
                         className="h-3.5 w-3.5 rounded-full"
                       />
                     )}
-                    <span className="flex-1 text-foreground">
-                      {m.displayName}
-                      {m.accessible === false && (
-                        <Lock className="ml-1 inline h-2.5 w-2.5 text-muted-foreground" />
-                      )}
+                    <span className="flex flex-1 items-center gap-1 text-foreground">
+                      <span className="truncate">{m.displayName}</span>
+                      <ModelTierBadge
+                        minTier={m.minTier}
+                        locked={m.accessible === false}
+                      />
                     </span>
                     {typeof m.creditCost === "number" && (
                       <span className="inline-flex items-center gap-0.5 text-[10px] tabular-nums text-muted-foreground">

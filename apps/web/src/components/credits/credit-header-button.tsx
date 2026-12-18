@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Zap, ChevronRight, Gift, CreditCard } from "lucide-react";
+import { Check, Zap, ChevronRight, Gift, CreditCard } from "lucide-react";
 import Link from "next/link";
 
 import { useAuth } from "@/lib/auth-context";
@@ -25,12 +25,15 @@ const PLAN_COLORS: Record<string, string> = {
 
 export function CreditHeaderButton() {
   const { user } = useAuth();
-  const { balance, plan, dailyClaimed, limits, loading, claimDaily } =
-    useCredits();
+  const { balance, plan, dailyCheckIn, loading, checkIn } = useCredits();
 
   const [open, setOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
-  const [claiming, setClaiming] = useState(false);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkInNotice, setCheckInNotice] = useState<{
+    type: "success" | "error" | "upgrade";
+    message: string;
+  } | null>(null);
   const btnRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -74,14 +77,34 @@ export function CreditHeaderButton() {
     });
   }, [open]);
 
-  const handleClaim = async () => {
-    setClaiming(true);
-    await claimDaily();
-    setClaiming(false);
+  const handleCheckIn = async () => {
+    if (checkingIn) return;
+    setCheckingIn(true);
+    setCheckInNotice(null);
+    const result = await checkIn();
+    setCheckingIn(false);
+    if (!result) {
+      setCheckInNotice({ type: "error", message: "签到失败，请稍后重试" });
+      return;
+    }
+    if (result.requiresUpgrade) {
+      setCheckInNotice({
+        type: "upgrade",
+        message:
+          result.message ?? "每日签到为 Starter 及以上会员专属权益，升级后即可参与。",
+      });
+      return;
+    }
+    if (result.success && result.amount != null) {
+      setCheckInNotice({
+        type: "success",
+        message: `签到成功，获得 +${result.amount} 积分`,
+      });
+    } else {
+      setCheckInNotice({ type: "error", message: result.message ?? "今日已签到" });
+    }
   };
 
-  const isFree = plan === "free";
-  const canClaim = isFree && !dailyClaimed;
   const avatarUrl = user?.user_metadata?.avatar_url as string | undefined;
   const displayName =
     (user?.user_metadata?.full_name as string | undefined) ??
@@ -113,7 +136,10 @@ export function CreditHeaderButton() {
         {/* Credit balance button */}
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            setCheckInNotice(null);
+            setOpen((v) => !v);
+          }}
           className="flex h-8 items-center gap-1.5 rounded-lg bg-muted px-3 text-xs font-medium tabular-nums text-foreground transition-colors hover:bg-accent"
         >
           <Zap className="h-3 w-3 text-muted-foreground fill-muted-foreground" />
@@ -154,13 +180,6 @@ export function CreditHeaderButton() {
                   >
                     {plan}
                   </span>
-                  {limits && (
-                    <span className="text-xs text-muted-foreground">
-                      {isFree
-                        ? `${limits.dailyCredits}/天`
-                        : `${limits.monthlyCredits.toLocaleString()}/月`}
-                    </span>
-                  )}
                 </div>
 
                 {/* Balance */}
@@ -174,38 +193,55 @@ export function CreditHeaderButton() {
 
                 <div className="mb-3 h-px bg-border" />
 
-                {/* Claim daily (free plan, unclaimed) */}
-                {canClaim && (
-                  <button
-                    type="button"
-                    onClick={handleClaim}
-                    disabled={claiming}
-                    className="mb-3 flex w-full items-center justify-center gap-2 rounded-lg bg-success px-3 py-2 text-sm font-medium text-success-foreground transition-colors hover:bg-success/90 disabled:opacity-50"
-                  >
-                    {claiming ? (
-                      <motion.div
-                        className="h-4 w-4 rounded-full border-2 border-success-foreground/30 border-t-success-foreground"
-                        animate={{ rotate: 360 }}
-                        transition={{
-                          duration: 0.6,
-                          repeat: Infinity,
-                          ease: "linear",
-                        }}
-                      />
-                    ) : (
+                {/* Daily check-in */}
+                <div className="mb-2">
+                  {plan !== "free" && dailyCheckIn.claimed ? (
+                    <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+                      <Check className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        今日已签到
+                        {dailyCheckIn.amount != null
+                          ? `，获得 ${dailyCheckIn.amount} 积分`
+                          : ""}
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleCheckIn}
+                      disabled={checkingIn}
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                    >
                       <Gift className="h-4 w-4" />
-                    )}
-                    {claiming ? "领取中..." : "领取每日积分"}
-                  </button>
-                )}
-
-                {/* Already claimed */}
-                {isFree && dailyClaimed && (
-                  <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                    <Zap className="h-3.5 w-3.5 text-muted-foreground" />
-                    今日积分已领取
-                  </div>
-                )}
+                      {checkingIn ? "签到中..." : "每日签到"}
+                    </button>
+                  )}
+                  <p className="mt-1 text-center text-[10px] text-muted-foreground">
+                    每日签到随机获得 1–10 积分
+                  </p>
+                  {checkInNotice && (
+                    <div
+                      className={`mt-1 flex items-center justify-center gap-1 text-center text-[11px] ${
+                        checkInNotice.type === "success"
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : checkInNotice.type === "upgrade"
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-destructive"
+                      }`}
+                    >
+                      <span>{checkInNotice.message}</span>
+                      {checkInNotice.type === "upgrade" && (
+                        <Link
+                          href="/pricing"
+                          onClick={() => setOpen(false)}
+                          className="shrink-0 font-semibold underline underline-offset-2"
+                        >
+                          去升级
+                        </Link>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 {/* Buy credits: 默认支付宝支付，可切换 16688 */}
                 <button

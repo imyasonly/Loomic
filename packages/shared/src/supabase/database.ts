@@ -945,6 +945,14 @@ export type Database = {
         }
         Returns: Json
       }
+      daily_check_in: {
+        Args: {
+          p_amount: number
+          p_claim_date?: string
+          p_workspace_id: string
+        }
+        Returns: Json
+      }
       deduct_credits: {
         Args: {
           p_workspace_id: string

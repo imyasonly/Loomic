@@ -1,8 +1,8 @@
-// @credits-system — Frontend API client for credit balance, transactions, daily claim, admin ops
+// @credits-system — Frontend API client for credit balance, transactions, daily check-in, admin ops
 import type {
   CreditBalanceResponse,
   CreditTransactionsResponse,
-  ClaimDailyResponse,
+  DailyCheckInResponse,
   SubscriptionPlan,
 } from "@loomic/shared";
 
@@ -56,18 +56,18 @@ export async function fetchCreditTransactions(
   return (await response.json()) as CreditTransactionsResponse;
 }
 
-export async function claimDailyCredits(
+export async function checkInDailyCredits(
   accessToken: string,
-): Promise<ClaimDailyResponse> {
+): Promise<DailyCheckInResponse> {
   const response = await fetch(
-    `${getServerBaseUrl()}/api/credits/claim-daily`,
+    `${getServerBaseUrl()}/api/credits/daily-check-in`,
     {
       method: "POST",
       headers: authHeaders(accessToken),
     },
   );
   if (!response.ok) return handleErrorResponse(response);
-  return (await response.json()) as ClaimDailyResponse;
+  return (await response.json()) as DailyCheckInResponse;
 }
 
 export async function adminSetPlan(

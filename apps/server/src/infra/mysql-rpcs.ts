@@ -232,34 +232,60 @@ export async function executeMySqlRpc(
         return { data: txId, error: null };
       }
 
-      case "claim_daily_credits": {
+      case "daily_check_in": {
         const workspaceId = String(params.p_workspace_id);
-        const amount = Number(params.p_amount);
-        const today = new Date().toISOString().slice(0, 10);
+        const amount = Math.floor(Number(params.p_amount ?? 0));
+        const claimDate =
+          typeof params.p_claim_date === "string" && params.p_claim_date
+            ? params.p_claim_date
+            : new Date().toISOString().slice(0, 10);
 
-        const claimed = await withTransaction(pool, async (conn) => {
-          const [existing] = (await conn.execute(
-            `SELECT \`id\` FROM \`daily_credit_claims\` WHERE \`workspace_id\` = ? AND \`claim_date\` = ? LIMIT 1`,
-            [workspaceId, today],
-          )) as [Array<{ id: string }>, unknown];
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return { data: null, error: { message: "INVALID_CHECKIN_AMOUNT" } };
+        }
 
-          if (existing.length > 0) return false;
-
-          await conn.execute(
-            `INSERT INTO \`daily_credit_claims\` (\`id\`, \`workspace_id\`, \`claim_date\`, \`amount\`) VALUES (?, ?, ?, ?)`,
-            [randomUUID(), workspaceId, today, amount],
-          );
-
+        const result = await withTransaction(pool, async (conn) => {
           await conn.execute(
             `INSERT IGNORE INTO \`credit_balances\` (\`id\`, \`workspace_id\`, \`balance\`, \`version\`) VALUES (?, ?, 0, 0)`,
             [randomUUID(), workspaceId],
           );
-          const [rows] = (await conn.execute(
+          const [balRows] = (await conn.execute(
             `SELECT \`balance\` FROM \`credit_balances\` WHERE \`workspace_id\` = ? FOR UPDATE`,
             [workspaceId],
           )) as [Array<{ balance: number }>, unknown];
+          const currentBalance = Number(balRows[0]?.balance ?? 0);
 
-          const nextBalance = (rows[0]?.balance ?? 0) + amount;
+          const [existingRows] = (await conn.execute(
+            `SELECT \`amount\` FROM \`daily_credit_claims\` WHERE \`workspace_id\` = ? AND \`claim_date\` = ? LIMIT 1`,
+            [workspaceId, claimDate],
+          )) as [Array<{ amount: number }>, unknown];
+          if (existingRows.length > 0) {
+            return {
+              claimed: false,
+              amount: Number(existingRows[0]?.amount ?? 0),
+              balance: currentBalance,
+            };
+          }
+
+          const insertHeader = (await conn.execute(
+            `INSERT IGNORE INTO \`daily_credit_claims\` (\`id\`, \`workspace_id\`, \`claim_date\`, \`amount\`) VALUES (?, ?, ?, ?)`,
+            [randomUUID(), workspaceId, claimDate, amount],
+          ))[0] as { affectedRows?: number };
+
+          if ((insertHeader?.affectedRows ?? 0) === 0) {
+            // A concurrent request already claimed today's check-in.
+            const [claimedRows] = (await conn.execute(
+              `SELECT \`amount\` FROM \`daily_credit_claims\` WHERE \`workspace_id\` = ? AND \`claim_date\` = ? LIMIT 1`,
+              [workspaceId, claimDate],
+            )) as [Array<{ amount: number }>, unknown];
+            return {
+              claimed: false,
+              amount: Number(claimedRows[0]?.amount ?? 0),
+              balance: currentBalance,
+            };
+          }
+
+          const nextBalance = currentBalance + amount;
           await conn.execute(
             `UPDATE \`credit_balances\` SET \`balance\` = ?, \`version\` = \`version\` + 1 WHERE \`workspace_id\` = ?`,
             [nextBalance, workspaceId],
@@ -268,13 +294,14 @@ export async function executeMySqlRpc(
           await conn.execute(
             `INSERT INTO \`credit_transactions\`
              (\`id\`, \`workspace_id\`, \`transaction_type\`, \`amount\`, \`balance_after\`, \`description\`, \`metadata\`)
-             VALUES (?, ?, 'daily_grant', ?, ?, 'Daily free credits', '{}')`,
+             VALUES (?, ?, 'daily_grant', ?, ?, '每日签到奖励', '{}')`,
             [randomUUID(), workspaceId, amount, nextBalance],
           );
-          return true;
+
+          return { claimed: true, amount, balance: nextBalance };
         });
 
-        return { data: claimed, error: null };
+        return { data: result, error: null };
       }
 
       case "grant_plan_credits": {

@@ -36,9 +36,9 @@ export type VideoResolution = "720p" | "1080p" | "4k";
 export interface PlanConfig {
   /** Plan identifier */
   plan: SubscriptionPlan;
-  /** Monthly subscription credits (0 for free — uses daily instead) */
+  /** Legacy monthly plan credits (0 in the credits-based membership flow — memberships only unlock permissions) */
   monthlyCredits: number;
-  /** Daily free credits (only for free plan) */
+  /** Legacy daily free credits (retired — credits are only granted once on first signup, plus purchases/redemptions) */
   dailyCredits: number;
   /** Max concurrent generation jobs */
   maxConcurrentJobs: number;
@@ -62,7 +62,7 @@ export const PLAN_CONFIGS: Record<SubscriptionPlan, PlanConfig> = {
   free: {
     plan: "free",
     monthlyCredits: 0,
-    dailyCredits: 50,
+    dailyCredits: 0,
     maxConcurrentJobs: 1,
     maxResolution: "standard",
     maxVideoResolution: "720p",
@@ -412,12 +412,66 @@ export function canUseVideoResolution(
   );
 }
 
+// ── Daily check-in ───────────────────────────────────────────
+
+export const DAILY_CHECKIN_MIN_CREDITS = 1;
+export const DAILY_CHECKIN_MAX_CREDITS = 10;
+
+/**
+ * Weighted reward table for the daily check-in (credits within 1–10).
+ * Weights sum to 1000, so 10 credits has only a 1.5% chance while the
+ * common outcome is 1–4 credits.
+ */
+export const DAILY_CHECKIN_REWARDS: ReadonlyArray<{
+  credits: number;
+  weight: number;
+}> = [
+  { credits: 1, weight: 220 },
+  { credits: 2, weight: 180 },
+  { credits: 3, weight: 160 },
+  { credits: 4, weight: 130 },
+  { credits: 5, weight: 110 },
+  { credits: 6, weight: 80 },
+  { credits: 7, weight: 50 },
+  { credits: 8, weight: 35 },
+  { credits: 9, weight: 20 },
+  { credits: 10, weight: 15 },
+];
+
+/** Roll a daily check-in reward in [1, 10]; 10 credits is rare (~1.5%). */
+export function rollDailyCheckInReward(
+  random: () => number = Math.random,
+): number {
+  const roll = random();
+  if (!Number.isFinite(roll) || roll < 0 || roll >= 1) {
+    return DAILY_CHECKIN_MIN_CREDITS;
+  }
+
+  const total = DAILY_CHECKIN_REWARDS.reduce(
+    (sum, item) => sum + item.weight,
+    0,
+  );
+  let ticket = roll * total;
+  for (const item of DAILY_CHECKIN_REWARDS) {
+    ticket -= item.weight;
+    if (ticket < 0) return item.credits;
+  }
+  return DAILY_CHECKIN_REWARDS[0]?.credits ?? DAILY_CHECKIN_MIN_CREDITS;
+}
+
 // ── API schemas ──────────────────────────────────────────────
+
+export const dailyCheckInStatusSchema = z.object({
+  claimed: z.boolean(),
+  amount: z.number().int().nullable(),
+});
+export type DailyCheckInStatus = z.infer<typeof dailyCheckInStatusSchema>;
 
 export const creditBalanceResponseSchema = z.object({
   balance: z.number().int(),
   plan: subscriptionPlanSchema,
   dailyClaimed: z.boolean(),
+  dailyCheckIn: dailyCheckInStatusSchema,
   limits: z.object({
     maxConcurrentJobs: z.number().int(),
     maxResolution: z.string(),
@@ -426,6 +480,16 @@ export const creditBalanceResponseSchema = z.object({
   }),
 });
 export type CreditBalanceResponse = z.infer<typeof creditBalanceResponseSchema>;
+
+export const dailyCheckInResponseSchema = z.object({
+  success: z.boolean(),
+  alreadyCheckedIn: z.boolean(),
+  amount: z.number().int().nullable(),
+  balance: z.number().int(),
+  requiresUpgrade: z.boolean().optional(),
+  message: z.string().optional(),
+});
+export type DailyCheckInResponse = z.infer<typeof dailyCheckInResponseSchema>;
 
 export const creditTransactionSchema = z.object({
   id: z.string().uuid(),

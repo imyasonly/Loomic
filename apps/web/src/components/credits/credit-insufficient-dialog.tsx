@@ -13,9 +13,6 @@ interface CreditInsufficientDialogProps {
   onClose: () => void;
   currentBalance: number;
   requiredAmount: number;
-  plan: string;
-  dailyClaimed: boolean;
-  onClaimDaily?: () => Promise<void>;
 }
 
 export function CreditInsufficientDialog({
@@ -23,12 +20,7 @@ export function CreditInsufficientDialog({
   onClose,
   currentBalance,
   requiredAmount,
-  plan,
-  dailyClaimed,
-  onClaimDaily,
 }: CreditInsufficientDialogProps) {
-  const isFree = plan === "free";
-  const canClaim = isFree && !dailyClaimed && !!onClaimDaily;
   const [buyOpen, setBuyOpen] = useState(false);
 
   return (
@@ -107,19 +99,6 @@ export function CreditInsufficientDialog({
 
             {/* CTAs */}
             <div className="flex flex-col gap-2">
-              {canClaim && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onClaimDaily();
-                    onClose();
-                  }}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-success px-4 py-2.5 text-sm font-medium text-success-foreground transition-colors hover:bg-success/90"
-                >
-                  <Gift className="h-4 w-4" />
-                  领取每日积分
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => setBuyOpen(true)}

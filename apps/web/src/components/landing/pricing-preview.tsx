@@ -32,7 +32,7 @@ const PLANS: PricingPlan[] = [
     name: "Free 免费版",
     price: "免费",
     period: "永久体验",
-    subPrice: "每日免费领取体验积分",
+    subPrice: "首次注册赠送体验积分",
     features: [
       "基础生图模型（GPT / Banana）",
       "最高 1K 分辨率",
@@ -216,7 +216,7 @@ export function PricingPreview() {
         <div className="mb-14 md:mb-20">
           <SectionHeader
             title="选择你的计划"
-            subtitle="积分开通会员，生图生视频按需扣费（¥1 = 10 积分）"
+            subtitle="积分开通会员权限，生图生视频按需扣减积分（¥1 = 10 积分）"
           />
         </div>
 
@@ -225,6 +225,10 @@ export function PricingPreview() {
             <PricingCard key={plan.name} plan={plan} />
           ))}
         </StaggerContainer>
+
+        <p className="mt-6 text-center text-xs text-muted-foreground">
+          会员开通仅解锁对应等级的模型与功能权限，不赠送积分；Starter 及以上会员每日签到可随机获得 1–10 积分，积分按实际生成消耗扣减。
+        </p>
 
         <div className="mt-10 flex flex-wrap items-center justify-center gap-4 text-sm">
           <Link

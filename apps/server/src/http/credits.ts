@@ -6,7 +6,7 @@ import {
   billingPeriodSchema,
   creditBalanceResponseSchema,
   creditTransactionsResponseSchema,
-  claimDailyResponseSchema,
+  dailyCheckInResponseSchema,
   setPlanRequestSchema,
   subscriptionPlanSchema,
   applicationErrorResponseSchema,
@@ -223,6 +223,10 @@ export async function registerCreditRoutes(
           balance: balance.balance,
           plan: balance.plan,
           dailyClaimed: balance.dailyClaimed,
+          dailyCheckIn: {
+            claimed: balance.dailyClaimed,
+            amount: balance.dailyCheckInAmount,
+          },
           limits: {
             maxConcurrentJobs: config.maxConcurrentJobs,
             maxResolution: config.maxResolution,
@@ -259,30 +263,25 @@ export async function registerCreditRoutes(
     }
   });
 
-  // POST /api/credits/claim-daily — claim daily free credits
-  app.post("/api/credits/claim-daily", async (request, reply) => {
+  // POST /api/credits/daily-check-in — one random check-in reward per day (1–10 credits)
+  app.post("/api/credits/daily-check-in", async (request, reply) => {
     try {
       const user = await options.auth.authenticate(request);
       if (!user) return sendUnauthenticated(reply);
 
       const viewer = await options.viewerService.ensureViewer(user);
-      const result = await options.creditService.claimDailyCredits(
+      const result = await options.creditService.dailyCheckIn(
         viewer.workspace.id,
       );
 
-      if (!result.success) {
-        return reply.code(200).send(
-          claimDailyResponseSchema.parse({
-            success: false,
-            message: "Daily credits already claimed or not available for your plan.",
-          }),
-        );
-      }
-
       return reply.code(200).send(
-        claimDailyResponseSchema.parse({
-          success: true,
+        dailyCheckInResponseSchema.parse({
+          success: result.success,
+          alreadyCheckedIn: result.alreadyCheckedIn,
+          amount: result.amount,
           balance: result.balance,
+          ...(result.requiresUpgrade ? { requiresUpgrade: true } : {}),
+          ...(result.message ? { message: result.message } : {}),
         }),
       );
     } catch (error) {
@@ -312,6 +311,10 @@ export async function registerCreditRoutes(
           balance: balance.balance,
           plan: balance.plan,
           dailyClaimed: balance.dailyClaimed,
+          dailyCheckIn: {
+            claimed: balance.dailyClaimed,
+            amount: balance.dailyCheckInAmount,
+          },
           limits: {
             maxConcurrentJobs: config.maxConcurrentJobs,
             maxResolution: config.maxResolution,

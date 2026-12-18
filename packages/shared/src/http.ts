@@ -35,6 +35,10 @@ export const viewerCreditsSchema = z.object({
   balance: z.number().int(),
   plan: z.string(),
   dailyClaimed: z.boolean(),
+  dailyCheckIn: z.object({
+    claimed: z.boolean(),
+    amount: z.number().int().nullable(),
+  }),
   limits: z.object({
     maxConcurrentJobs: z.number().int(),
     maxResolution: z.string(),

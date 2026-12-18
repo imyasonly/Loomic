@@ -126,7 +126,7 @@ export function BillingSection() {
 
         {subscription?.currentPeriodEnd && !isFree && (
           <p className="mt-1 text-sm text-muted-foreground">
-            {isCancelled ? "有效期至" : "下次续费日期"}：{" "}
+            会员有效期至：{" "}
             <span className="font-medium text-foreground">
               {new Date(subscription.currentPeriodEnd).toLocaleDateString(
                 "zh-CN",
@@ -139,7 +139,7 @@ export function BillingSection() {
         {isCancelled && (
           <div className="mt-3 flex items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            订阅已取消，当前计费周期结束前仍可正常使用。
+            会员已取消，有效期结束前仍可正常使用。
           </div>
         )}
       </div>
@@ -249,7 +249,7 @@ export function BillingSection() {
             >
               <h3 className="text-lg font-semibold">确认取消订阅？</h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                订阅将在当前计费周期结束前继续生效，到期后将自动降级为免费方案。
+                取消后，会员权益仍可使用至当前有效期结束。
               </p>
 
               {cancelError && (

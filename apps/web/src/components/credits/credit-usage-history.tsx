@@ -12,7 +12,7 @@ import { fetchCreditTransactions } from "@/lib/credits-api";
 
 const TYPE_LABELS: Record<string, string> = {
   subscription_grant: "订阅发放",
-  daily_grant: "每日领取",
+  daily_grant: "每日签到",
   purchase: "购买",
   generation_deduct: "生成消耗",
   generation_refund: "退还",

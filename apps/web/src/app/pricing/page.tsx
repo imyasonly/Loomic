@@ -178,8 +178,11 @@ export default function PricingPage() {
 
         {/* Billing toggle + cards */}
         <section className="px-6">
-          <div className="mb-10 flex justify-center">
+          <div className="mb-10 flex flex-col items-center gap-2">
             <PricingToggle value={billingPeriod} onChange={setBillingPeriod} />
+            <p className="text-center text-xs text-muted-foreground">
+              会员开通仅解锁对应等级的模型与功能权限，不赠送积分；Starter 及以上会员每日签到可随机获得 1–10 积分，积分按实际生成消耗扣减。
+            </p>
           </div>
           <PricingCards
             billingPeriod={billingPeriod}
