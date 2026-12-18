@@ -97,6 +97,7 @@ export function ImageGeneratorPanel({
   const [showRatioDropdown, setShowRatioDropdown] = useState(false);
   const [showQualityDropdown, setShowQualityDropdown] = useState(false);
   const [showCanvasPicker, setShowCanvasPicker] = useState(false);
+  const [draggingOver, setDraggingOver] = useState(false);
   const [refImages, setRefImages] = useState<RefImageItem[]>(() =>
     (data.inputImages ?? []).map((url, idx) => ({
       id: `init-ref-${idx}`,
@@ -235,6 +236,67 @@ export function ImageGeneratorPanel({
     [excalidrawApi, elementId],
   );
 
+  const addImageFiles = useCallback(
+    (files: File[]) => {
+      files
+        .filter((f) => f.type.startsWith("image/"))
+        .forEach((file) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = reader.result as string;
+            setRefImages((prev) => {
+              if (prev.length >= 6) return prev;
+              const next: RefImageItem[] = [
+                ...prev,
+                {
+                  id: generateId(),
+                  previewUrl: dataUrl,
+                  sourceUrl: dataUrl,
+                  role: "subject",
+                  label: file.name || "粘贴参考图",
+                },
+              ];
+              updateImageGeneratorElement(excalidrawApi, elementId, {
+                inputImages: next.map((r) => r.sourceUrl),
+              });
+              return next;
+            });
+          };
+          reader.readAsDataURL(file);
+        });
+    },
+    [excalidrawApi, elementId],
+  );
+
+  const handlePaste = useCallback(
+    (e: React.ClipboardEvent) => {
+      const files = Array.from(e.clipboardData.items)
+        .filter((item) => item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => f !== null);
+      if (files.length > 0) {
+        e.preventDefault();
+        addImageFiles(files);
+      }
+    },
+    [addImageFiles],
+  );
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDraggingOver(false);
+      const files = Array.from(e.dataTransfer.files).filter((f) =>
+        f.type.startsWith("image/"),
+      );
+      if (files.length > 0) {
+        addImageFiles(files);
+      }
+    },
+    [addImageFiles],
+  );
+
   const handleEnhancePrompt = useCallback(() => {
     if (!prompt.trim()) return;
     setPrompt((prev) => enhanceImagePrompt(prev, stylePreset));
@@ -305,9 +367,19 @@ export function ImageGeneratorPanel({
     <div
       ref={panelRef}
       style={{ left: screenX, top: screenY }}
-      className="fixed z-[100] w-[min(94vw,500px)] rounded-2xl border border-border bg-card/95 p-3 shadow-float backdrop-blur-lg"
+      className={cn(
+        "fixed z-[100] w-[min(94vw,500px)] rounded-2xl border bg-card/95 p-3 shadow-float backdrop-blur-lg transition-colors",
+        draggingOver ? "border-foreground ring-2 ring-foreground/20" : "border-border",
+      )}
       onKeyDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
+      onPaste={handlePaste}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDraggingOver(true);
+      }}
+      onDragLeave={() => setDraggingOver(false)}
+      onDrop={handleDrop}
     >
       {/* Reference images strip (with clickable Subject / Style / Composition role badge) */}
       {refImages.length > 0 && (
@@ -368,7 +440,7 @@ export function ImageGeneratorPanel({
               void handleGenerate();
             }
           }}
-          placeholder="描述你想生成的画面（支持中英文，回车生成，Shift+回车换行）"
+          placeholder="描述你想生成的画面（支持 Ctrl+V 粘贴或拖入参考图，回车生成）"
           disabled={submitting}
           style={{ scrollbarWidth: "none" }}
           className="min-h-[64px] max-h-[132px] w-full resize-none border-none bg-transparent pr-16 text-[14px] leading-[20px] text-foreground placeholder:text-muted-foreground focus:outline-none [&::-webkit-scrollbar]:hidden"
@@ -512,31 +584,9 @@ export function ImageGeneratorPanel({
             className="hidden"
             onChange={(e) => {
               const files = e.target.files;
-              if (!files) return;
-              Array.from(files).forEach((file) => {
-                const reader = new FileReader();
-                reader.onload = () => {
-                  const dataUrl = reader.result as string;
-                  setRefImages((prev) => {
-                    if (prev.length >= 6) return prev;
-                    const next: RefImageItem[] = [
-                      ...prev,
-                      {
-                        id: generateId(),
-                        previewUrl: dataUrl,
-                        sourceUrl: dataUrl,
-                        role: "subject",
-                        label: file.name,
-                      },
-                    ];
-                    updateImageGeneratorElement(excalidrawApi, elementId, {
-                      inputImages: next.map((r) => r.sourceUrl),
-                    });
-                    return next;
-                  });
-                };
-                reader.readAsDataURL(file);
-              });
+              if (files && files.length > 0) {
+                addImageFiles(Array.from(files));
+              }
               e.target.value = "";
             }}
           />

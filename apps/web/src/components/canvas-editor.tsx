@@ -62,7 +62,63 @@ type CanvasEditorProps = {
   ws?: WebSocketHandle;
   leftPanelOpen?: boolean;
   onSelectionChange?: (elements: CanvasSelectedElement[]) => void;
+  /** True while applying a remote canvas.sync so auto-save skips redundant PUTs */
+  remoteSyncingRef?: React.RefObject<boolean>;
+  /** Open & focus the right-hand Agent chat sidebar for refining selected elements */
+  onAskAgent?: () => void;
 };
+
+/**
+ * Serialize Excalidraw files for PUT /api/canvases/:id.
+ * When a file already has an `oss://` pointer (`ossRef`), transmit the tiny
+ * pointer instead of re-uploading multi-megabyte base64 dataURLs on every save.
+ */
+function serializeFilesForSave(
+  rawFiles: Record<string, any>,
+  initialFiles: Record<string, Record<string, unknown>>,
+): Record<string, Record<string, unknown>> {
+  const files: Record<string, Record<string, unknown>> = {};
+  for (const [id, initFile] of Object.entries(initialFiles)) {
+    if (typeof initFile.ossRef === "string" || typeof initFile.storageUrl === "string") {
+      files[id] = {
+        ...initFile,
+        ...(typeof initFile.ossRef === "string" ? { dataURL: initFile.ossRef } : {}),
+      };
+    }
+  }
+  for (const [id, file] of Object.entries(rawFiles)) {
+    const existing = files[id];
+    const ossRef =
+      (typeof file.ossRef === "string" && file.ossRef.startsWith("oss://")
+        ? file.ossRef
+        : undefined) ??
+      (typeof existing?.ossRef === "string" && existing.ossRef.startsWith("oss://")
+        ? existing.ossRef
+        : undefined);
+    const storageUrl =
+      (typeof file.storageUrl === "string" && file.storageUrl
+        ? file.storageUrl
+        : undefined) ??
+      (typeof existing?.storageUrl === "string" && existing.storageUrl
+        ? existing.storageUrl
+        : undefined);
+    const hasDataUrl =
+      typeof file.dataURL === "string" && file.dataURL.startsWith("data:");
+
+    files[id] = {
+      id: file.id ?? id,
+      mimeType: file.mimeType ?? existing?.mimeType,
+      created: file.created ?? existing?.created,
+      ...(ossRef
+        ? { dataURL: ossRef, ossRef }
+        : hasDataUrl
+          ? { dataURL: file.dataURL }
+          : {}),
+      ...(storageUrl ? { storageUrl } : {}),
+    };
+  }
+  return files;
+}
 
 const SAVE_DEBOUNCE_MS = 1500;
 const THUMBNAIL_DEBOUNCE_MS = 10_000;
@@ -77,10 +133,13 @@ export function CanvasEditor({
   ws,
   leftPanelOpen,
   onSelectionChange,
+  remoteSyncingRef,
+  onAskAgent,
 }: CanvasEditorProps) {
   const { resolvedTheme } = useTheme();
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const thumbnailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydratingSceneRef = useRef(false);
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const canvasIdRef = useRef(canvasId);
@@ -150,6 +209,7 @@ export function CanvasEditor({
         }),
       );
       if (!cancelled && Object.keys(resolved).length > 0) {
+        hydratingSceneRef.current = true;
         excalidrawApi.addFiles(Object.values(resolved));
         // Nudge scene version so Excalidraw & asset drawers immediately re-render hydrated images
         const currentEls = excalidrawApi.getSceneElements();
@@ -157,6 +217,9 @@ export function CanvasEditor({
           elements: [...currentEls],
           captureUpdate: "NONE",
         });
+        setTimeout(() => {
+          hydratingSceneRef.current = false;
+        }, 120);
         console.log(`[canvas-editor] Resolved ${Object.keys(resolved).length} storage files`);
       }
     }
@@ -222,91 +285,72 @@ export function CanvasEditor({
 
   const handleChange = useCallback(
     (elements: readonly any[], appState: any) => {
-      // Skip auto-save until Excalidraw has fully hydrated with initial data.
-      // During initialization, onChange may fire with empty/partial elements
-      // which would wipe the persisted canvas via FULL REPLACE.
+      // Skip auto-save until Excalidraw has fully hydrated with initial data,
+      // and skip redundant saves caused by remote canvas.sync or file hydration.
       if (!hydratedRef.current) return;
 
-      // --- 1. Debounced save ---
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      const isSuppressedSave =
+        hydratingSceneRef.current || Boolean(remoteSyncingRef?.current);
 
-      // Mark that a save is pending. The full payload is built lazily inside
-      // the timeout to avoid constructing the files map on every drag frame.
-      pendingSaveRef.current = { elements: [] as any, appState: {}, files: {} };
+      if (!isSuppressedSave) {
+        // --- 1. Debounced save ---
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
-      saveTimerRef.current = setTimeout(() => {
-        // Build the full payload only when the debounce fires.
-        // Preserve any initial OSS-backed files whose dataURL hasn't hydrated yet
-        // so auto-save never wipes persisted storage references.
-        const files: Record<string, Record<string, unknown>> = {};
-        for (const [id, initFile] of Object.entries(initialFilesRef.current)) {
-          if (typeof initFile.ossRef === "string" || typeof initFile.storageUrl === "string") {
-            files[id] = { ...initFile };
+        // Mark that a save is pending. The full payload is built lazily inside
+        // the timeout to avoid constructing the files map on every drag frame.
+        pendingSaveRef.current = { elements: [] as any, appState: {}, files: {} };
+
+        saveTimerRef.current = setTimeout(() => {
+          const rawFiles = (excalidrawApi?.getFiles() ?? {}) as Record<string, any>;
+          const files = serializeFilesForSave(rawFiles, initialFilesRef.current);
+          const content = {
+            elements: elements.filter(
+              (el: any) => !el.isDeleted,
+            ) as Record<string, unknown>[],
+            appState: {
+              viewBackgroundColor: appState.viewBackgroundColor,
+              gridModeEnabled: appState.gridModeEnabled,
+            },
+            files,
+          };
+          pendingSaveRef.current = content;
+
+          saveCanvas(accessTokenRef.current, canvasId, content)
+            .then(() => {
+              if (pendingSaveRef.current === content) {
+                pendingSaveRef.current = null;
+              }
+            })
+            .catch((err) => console.error("[canvas-editor] save failed:", err));
+        }, SAVE_DEBOUNCE_MS);
+
+        // --- 2. Debounced thumbnail (runs much less frequently than save) ---
+        if (thumbnailTimerRef.current) clearTimeout(thumbnailTimerRef.current);
+        thumbnailTimerRef.current = setTimeout(async () => {
+          if (!excalidrawApi) return;
+          try {
+            const { exportToBlob } = await import("@excalidraw/excalidraw");
+            const sceneElements = excalidrawApi.getSceneElements();
+            const sceneFiles = excalidrawApi.getFiles();
+            if (!sceneElements.length) return;
+
+            const blob = await exportToBlob({
+              elements: sceneElements,
+              appState: { exportBackground: true },
+              files: sceneFiles,
+              mimeType: "image/webp",
+              quality: 0.8,
+              maxWidthOrHeight: THUMBNAIL_MAX_SIZE,
+            });
+
+            console.log("[canvas-editor] uploading thumbnail, blob size:", blob.size);
+            await uploadThumbnail(accessTokenRef.current, projectId, blob);
+            console.log("[canvas-editor] thumbnail uploaded OK");
+          } catch (err) {
+            console.warn("[canvas-editor] thumbnail generation/upload failed:", err);
           }
-        }
-        if (excalidrawApi) {
-          const rawFiles = excalidrawApi.getFiles() as Record<string, any>;
-          for (const [id, file] of Object.entries(rawFiles)) {
-            const existing = files[id];
-            const hasDataUrl = typeof file.dataURL === "string" && file.dataURL.startsWith("data:");
-            files[id] = {
-              ...(existing ?? {}),
-              id: file.id ?? id,
-              ...(hasDataUrl ? { dataURL: file.dataURL } : {}),
-              mimeType: file.mimeType ?? existing?.mimeType,
-              created: file.created ?? existing?.created,
-              ...(typeof file.storageUrl === "string" ? { storageUrl: file.storageUrl } : {}),
-              ...(typeof file.ossRef === "string" ? { ossRef: file.ossRef } : {}),
-            };
-          }
-        }
-        const content = {
-          elements: elements.filter(
-            (el: any) => !el.isDeleted,
-          ) as Record<string, unknown>[],
-          appState: {
-            viewBackgroundColor: appState.viewBackgroundColor,
-            gridModeEnabled: appState.gridModeEnabled,
-          },
-          files,
-        };
-        pendingSaveRef.current = content;
-
-        saveCanvas(accessTokenRef.current, canvasId, content)
-          .then(() => {
-            if (pendingSaveRef.current === content) {
-              pendingSaveRef.current = null;
-            }
-          })
-          .catch((err) => console.error("[canvas-editor] save failed:", err));
-      }, SAVE_DEBOUNCE_MS);
-
-      // --- 2. Debounced thumbnail (runs much less frequently than save) ---
-      if (thumbnailTimerRef.current) clearTimeout(thumbnailTimerRef.current);
-      thumbnailTimerRef.current = setTimeout(async () => {
-        if (!excalidrawApi) return;
-        try {
-          const { exportToBlob } = await import("@excalidraw/excalidraw");
-          const sceneElements = excalidrawApi.getSceneElements();
-          const sceneFiles = excalidrawApi.getFiles();
-          if (!sceneElements.length) return;
-
-          const blob = await exportToBlob({
-            elements: sceneElements,
-            appState: { exportBackground: true },
-            files: sceneFiles,
-            mimeType: "image/webp",
-            quality: 0.8,
-            maxWidthOrHeight: THUMBNAIL_MAX_SIZE,
-          });
-
-          console.log("[canvas-editor] uploading thumbnail, blob size:", blob.size);
-          await uploadThumbnail(accessTokenRef.current, projectId, blob);
-          console.log("[canvas-editor] thumbnail uploaded OK");
-        } catch (err) {
-          console.warn("[canvas-editor] thumbnail generation/upload failed:", err);
-        }
-      }, THUMBNAIL_DEBOUNCE_MS);
+        }, THUMBNAIL_DEBOUNCE_MS);
+      }
 
       // --- 3. Selection change detection ---
       // Cheap string comparison avoids unnecessary downstream re-renders.
@@ -463,25 +507,7 @@ export function CanvasEditor({
         console.warn("[canvas-editor] skipping save: 0 elements but loaded with", initialElementCountRef.current);
         return null;
       }
-      const files: Record<string, Record<string, unknown>> = {};
-      for (const [id, initFile] of Object.entries(initialFilesRef.current)) {
-        if (typeof initFile.ossRef === "string" || typeof initFile.storageUrl === "string") {
-          files[id] = { ...initFile };
-        }
-      }
-      for (const [id, file] of Object.entries(rawFiles)) {
-        const existing = files[id];
-        const hasDataUrl = typeof file.dataURL === "string" && file.dataURL.startsWith("data:");
-        files[id] = {
-          ...(existing ?? {}),
-          id: file.id ?? id,
-          ...(hasDataUrl ? { dataURL: file.dataURL } : {}),
-          mimeType: file.mimeType ?? existing?.mimeType,
-          created: file.created ?? existing?.created,
-          ...(typeof file.storageUrl === "string" ? { storageUrl: file.storageUrl } : {}),
-          ...(typeof file.ossRef === "string" ? { ossRef: file.ossRef } : {}),
-        };
-      }
+      const files = serializeFilesForSave(rawFiles, initialFilesRef.current);
       return {
         elements: sceneElements.filter((el: any) => !el.isDeleted),
         appState: {
@@ -600,6 +626,7 @@ export function CanvasEditor({
             leftPanelOpen={leftPanelOpen ?? false}
             projectId={projectId}
             canvasId={canvasId}
+            {...(onAskAgent ? { onAskAgent } : {})}
           />
         )}
       </div>

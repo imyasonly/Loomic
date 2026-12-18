@@ -59,6 +59,8 @@ function CanvasPageContent() {
   const [brandKitId, setBrandKitId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState("Untitled");
   const [selectedCanvasElements, setSelectedCanvasElements] = useState<CanvasSelectedElement[]>([]);
+  const [chatFocusTick, setChatFocusTick] = useState(0);
+  const remoteSyncingRef = useRef(false);
 
   const excalidrawApiRef = useRef<any>(null);
   const [excalidrawApi, setExcalidrawApi] = useState<any>(null);
@@ -70,6 +72,10 @@ function CanvasPageContent() {
 
   // Stable callbacks for panel toggles to prevent re-renders of child components
   const handleOpenChat = useCallback(() => setChatOpen(true), []);
+  const handleAskAgent = useCallback(() => {
+    setChatOpen(true);
+    setChatFocusTick((t) => t + 1);
+  }, []);
   const handleToggleChat = useCallback(() => setChatOpen((v) => !v), []);
   const handleToggleLayers = useCallback(() => { setLayersOpen((v) => !v); setFilesOpen(false); }, []);
   const handleToggleFiles = useCallback(() => { setFilesOpen((v) => !v); setLayersOpen(false); }, []);
@@ -165,11 +171,15 @@ function CanvasPageContent() {
         }
       }
 
+      remoteSyncingRef.current = true;
       if (readyFiles.length > 0) {
         api.addFiles(readyFiles);
       }
 
       api.updateScene({ elements, captureUpdate: "IMMEDIATELY" });
+      setTimeout(() => {
+        remoteSyncingRef.current = false;
+      }, 150);
 
       // Hydrate any OSS-stored files via proxy and re-trigger scene render once ready
       if (pendingResolve.length > 0) {
@@ -204,11 +214,15 @@ function CanvasPageContent() {
         ).filter((f): f is NonNullable<typeof f> => f !== null);
 
         if (hydrated.length > 0) {
+          remoteSyncingRef.current = true;
           api.addFiles(hydrated);
           api.updateScene({
             elements: [...api.getSceneElements()],
             captureUpdate: "NONE",
           });
+          setTimeout(() => {
+            remoteSyncingRef.current = false;
+          }, 150);
         }
       }
     } catch (err) {
@@ -380,6 +394,8 @@ function CanvasPageContent() {
           ws={ws}
           leftPanelOpen={layersOpen || filesOpen}
           onSelectionChange={setSelectedCanvasElements}
+          remoteSyncingRef={remoteSyncingRef}
+          onAskAgent={handleAskAgent}
         />
         <CanvasEmptyHint
           excalidrawApi={excalidrawApi}
@@ -400,6 +416,7 @@ function CanvasPageContent() {
         />
         <CanvasFilesPanel
           excalidrawApi={excalidrawApi}
+          accessToken={accessToken}
           open={filesOpen}
           onClose={handleCloseFiles}
         />
@@ -420,6 +437,7 @@ function CanvasPageContent() {
         currentBrandKitId={brandKitId}
         ws={ws}
         selectedCanvasElements={selectedCanvasElements}
+        focusTick={chatFocusTick}
         hideCollapsedTrigger
       />
     </div>

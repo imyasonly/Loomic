@@ -3,7 +3,9 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Download,
   Film,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
@@ -11,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { getServerBaseUrl } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
 export type StoryboardClip = {
@@ -38,6 +41,9 @@ export function StoryboardPreviewModal({
   const [clips, setClips] = useState<StoryboardClip[]>(initialClips);
   const [activeIdx, setActiveIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState("");
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     setClips(initialClips);
@@ -141,6 +147,141 @@ export function StoryboardPreviewModal({
     setActiveIdx(target);
   }, [clips.length]);
 
+  const handleExportCombined = useCallback(async () => {
+    if (exporting || clips.length === 0) return;
+    if (typeof MediaRecorder === "undefined") {
+      setExportError("当前浏览器不支持 MediaRecorder 合片导出");
+      return;
+    }
+
+    setExporting(true);
+    setExportError(null);
+    setPlaying(false);
+    videoRef.current?.pause();
+
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas 2D context unavailable");
+
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+        ? "video/webm;codecs=vp9"
+        : MediaRecorder.isTypeSupported("video/webm")
+          ? "video/webm"
+          : "";
+
+      const stream = canvas.captureStream(30);
+      const recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType } : undefined,
+      );
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const stopped = new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+
+      recorder.start(250);
+
+      for (let i = 0; i < clips.length; i++) {
+        const clip = clips[i]!;
+        setExportProgress(`导出镜头 ${i + 1}/${clips.length}...`);
+
+        const loadClip = async (src: string) =>
+          new Promise<void>((resolve, reject) => {
+            const v = document.createElement("video");
+            v.crossOrigin = "anonymous";
+            v.muted = true;
+            v.playsInline = true;
+            v.preload = "auto";
+            let rafId = 0;
+
+            const cleanup = () => {
+              cancelAnimationFrame(rafId);
+              v.pause();
+              v.removeAttribute("src");
+              v.load();
+            };
+
+            const drawLoop = () => {
+              if (v.ended || v.paused) return;
+              try {
+                ctx.fillStyle = "#000000";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                const vw = v.videoWidth || canvas.width;
+                const vh = v.videoHeight || canvas.height;
+                const scale = Math.min(canvas.width / vw, canvas.height / vh);
+                const dw = vw * scale;
+                const dh = vh * scale;
+                ctx.drawImage(
+                  v,
+                  (canvas.width - dw) / 2,
+                  (canvas.height - dh) / 2,
+                  dw,
+                  dh,
+                );
+              } catch (err) {
+                cleanup();
+                reject(err);
+                return;
+              }
+              rafId = requestAnimationFrame(drawLoop);
+            };
+
+            v.onerror = () => {
+              cleanup();
+              reject(new Error(`无法加载镜头 ${i + 1}`));
+            };
+            v.onended = () => {
+              cleanup();
+              resolve();
+            };
+            v.oncanplay = () => {
+              v.play()
+                .then(() => {
+                  rafId = requestAnimationFrame(drawLoop);
+                })
+                .catch((err) => {
+                  cleanup();
+                  reject(err);
+                });
+            };
+            v.src = src;
+          });
+
+        try {
+          await loadClip(clip.url);
+        } catch {
+          const proxied = `${getServerBaseUrl()}/api/proxy-image?url=${encodeURIComponent(clip.url)}`;
+          await loadClip(proxied);
+        }
+      }
+
+      recorder.stop();
+      await stopped;
+
+      const blob = new Blob(chunks, { type: mimeType || "video/webm" });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = `storyboard-${clips.length}shots-${Date.now()}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
+      setExportProgress("");
+    } catch (err) {
+      console.warn("[storyboard] export failed:", err);
+      setExportError("合片导出失败（部分视频源可能受跨域限制）");
+      setExportProgress("");
+    } finally {
+      setExporting(false);
+    }
+  }, [clips, exporting]);
+
   const totalDuration = clips.reduce(
     (sum, c) => sum + (c.durationSeconds ?? 5),
     0,
@@ -238,10 +379,32 @@ export function StoryboardPreviewModal({
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               从头串播
             </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExportCombined()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+            >
+              {exporting ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>{exportProgress || "合并导出中..."}</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>合并导出视频</span>
+                </>
+              )}
+            </button>
           </div>
 
           <span className="text-[11px] text-muted-foreground">
-            点击镜头卡片跳转，可用左右箭头微调镜头顺序
+            {exportError ? (
+              <span className="text-destructive">{exportError}</span>
+            ) : (
+              "点击镜头卡片跳转，可用左右箭头微调镜头顺序"
+            )}
           </span>
         </div>
 

@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Columns2,
   Copy,
   Download,
   ExternalLink,
@@ -99,6 +100,8 @@ export function MediaLightboxDialog({
   const titleId = useId();
   const [showInfo, setShowInfo] = useState(true);
   const [zoomed, setZoomed] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const [comparePos, setComparePos] = useState(50);
   const [copied, setCopied] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const isOpen = activeIndex !== null && activeIndex >= 0 && activeIndex < items.length;
@@ -106,9 +109,11 @@ export function MediaLightboxDialog({
   const hasPrev = isOpen && activeIndex > 0;
   const hasNext = isOpen && activeIndex < items.length - 1;
 
-  // Reset zoom/copy state when switching items
+  // Reset zoom/copy/compare state when switching items
   useEffect(() => {
     setZoomed(false);
+    setCompareMode(false);
+    setComparePos(50);
     setCopied(false);
   }, [activeIndex]);
 
@@ -289,7 +294,29 @@ export function MediaLightboxDialog({
               </div>
 
               <div className="flex items-center gap-1.5">
-                {currentItem.mediaType === "image" && (
+                {currentItem.mediaType === "image" &&
+                  currentItem.inputImages &&
+                  currentItem.inputImages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCompareMode((v) => !v);
+                        setZoomed(false);
+                      }}
+                      aria-pressed={compareMode}
+                      title="与参考图左右分屏对比"
+                      className={cn(
+                        "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium backdrop-blur-md transition-colors",
+                        compareMode
+                          ? "bg-white text-zinc-950"
+                          : "bg-white/10 text-white hover:bg-white/20",
+                      )}
+                    >
+                      <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>原图对比</span>
+                    </button>
+                  )}
+                {currentItem.mediaType === "image" && !compareMode && (
                   <button
                     type="button"
                     onClick={() => setZoomed((v) => !v)}
@@ -369,6 +396,54 @@ export function MediaLightboxDialog({
                   preload="metadata"
                   className="max-h-[74vh] max-w-full rounded-xl bg-black object-contain shadow-2xl"
                 />
+              ) : compareMode && currentItem.inputImages?.[0] ? (
+                <div className="relative select-none overflow-hidden rounded-xl bg-black shadow-2xl">
+                  {/* Right / After (Generated result) */}
+                  <img
+                    src={currentItem.url}
+                    alt={`${currentItem.title} 生成成品`}
+                    draggable={false}
+                    className="block max-h-[72vh] max-w-full object-contain"
+                  />
+                  {/* Left / Before (Original reference image clipped to comparePos%) */}
+                  <div
+                    className="pointer-events-none absolute inset-0 overflow-hidden"
+                    style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
+                  >
+                    <img
+                      src={currentItem.inputImages[0]}
+                      alt="原参考图"
+                      draggable={false}
+                      className="h-full w-full object-contain bg-zinc-950"
+                    />
+                  </div>
+                  {/* Divider line & handle */}
+                  <div
+                    className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.65)]"
+                    style={{ left: `${comparePos}%` }}
+                  >
+                    <div className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-black/75 text-white shadow-lg">
+                      <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </div>
+                  </div>
+                  {/* Corner labels */}
+                  <span className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+                    原参考图
+                  </span>
+                  <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+                    生成成品
+                  </span>
+                  {/* Full-area accessible range slider */}
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={comparePos}
+                    onChange={(e) => setComparePos(Number(e.target.value))}
+                    aria-label="拖动调整原图与成品对比分割线"
+                    className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+                  />
+                </div>
               ) : (
                 <img
                   src={currentItem.url}

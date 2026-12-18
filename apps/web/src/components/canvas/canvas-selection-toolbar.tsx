@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  CheckCheck,
   Clapperboard,
   CopyPlus,
   Download,
   Expand,
   Film,
   Loader2,
+  MessageSquareShare,
   RotateCcw,
   Scissors,
 } from "lucide-react";
@@ -26,6 +28,9 @@ export type SelectedImageActionTarget = {
   model?: string | undefined;
   aspectRatio?: string | undefined;
   quality?: string | undefined;
+  inputImages?: string[] | undefined;
+  batchGroupId?: string | undefined;
+  batchSiblingCount?: number | undefined;
 };
 
 export type SelectedVideoActionTarget = {
@@ -69,6 +74,8 @@ type CanvasSelectionToolbarProps = {
   onExtendVideoFromLastFrame: (target: SelectedVideoActionTarget) => void;
   onRecallVideoParams: (target: SelectedVideoActionTarget) => void;
   onOpenStoryboard: (videos: SelectedVideoActionTarget[]) => void;
+  onKeepBestInBatch?: ((target: SelectedImageActionTarget) => void) | undefined;
+  onAskAgent?: (() => void) | undefined;
 };
 
 export function CanvasSelectionToolbar({
@@ -83,6 +90,8 @@ export function CanvasSelectionToolbar({
   onExtendVideoFromLastFrame,
   onRecallVideoParams,
   onOpenStoryboard,
+  onKeepBestInBatch,
+  onAskAgent,
 }: CanvasSelectionToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [statusMsg, setStatusMsg] = useState("");
@@ -138,7 +147,13 @@ export function CanvasSelectionToolbar({
   }, [target.kind]);
 
   const panelWidth =
-    target.kind === "multi-video" ? 210 : target.kind === "video" ? 310 : 390;
+    target.kind === "multi-video"
+      ? 220
+      : target.kind === "video"
+        ? 390
+        : target.batchSiblingCount
+          ? 560
+          : 470;
 
   const { left, top } = useMemo(
     () =>
@@ -204,6 +219,31 @@ export function CanvasSelectionToolbar({
                   <span>复现参数</span>
                 </button>
               )}
+              {onKeepBestInBatch && (target.batchSiblingCount ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onKeepBestInBatch(target);
+                    setStatusMsg("已仅保留此张并清理同批其余草稿");
+                  }}
+                  title={`仅保留此张并删除同批其余 ${target.batchSiblingCount} 张草稿`}
+                  className={btnCls}
+                >
+                  <CheckCheck className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                  <span>仅留此张</span>
+                </button>
+              )}
+              {onAskAgent && (
+                <button
+                  type="button"
+                  onClick={onAskAgent}
+                  title="打开右侧 Agent 对话精修此图"
+                  className={btnCls}
+                >
+                  <MessageSquareShare className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Agent 精修</span>
+                </button>
+              )}
             </div>
 
             <span
@@ -266,6 +306,17 @@ export function CanvasSelectionToolbar({
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>复现参数</span>
+                </button>
+              )}
+              {onAskAgent && (
+                <button
+                  type="button"
+                  onClick={onAskAgent}
+                  title="打开右侧 Agent 对话继续调整"
+                  className={btnCls}
+                >
+                  <MessageSquareShare className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Agent 精修</span>
                 </button>
               )}
             </div>

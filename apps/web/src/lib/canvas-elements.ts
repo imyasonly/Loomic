@@ -68,6 +68,7 @@ export type ElementGenerationMeta = {
   stylePreset?: string;
   cameraMotion?: string;
   inputImages?: string[];
+  batchGroupId?: string;
   generatedAt?: number;
 };
 

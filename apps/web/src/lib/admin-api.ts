@@ -245,6 +245,18 @@ export async function deleteAdminHomeExample(token: string, id: string) {
   return parseOrThrow(res);
 }
 
+export async function createAdminDiscoveryCase(
+  token: string,
+  payload: Record<string, unknown>,
+) {
+  const res = await fetch(`${getServerBaseUrl()}/api/admin/content/discovery`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow(res);
+}
+
 export async function updateAdminDiscoveryCase(
   token: string,
   id: string,
@@ -256,6 +268,17 @@ export async function updateAdminDiscoveryCase(
       method: "PATCH",
       headers: authJsonHeaders(token),
       body: JSON.stringify(payload),
+    },
+  );
+  return parseOrThrow(res);
+}
+
+export async function deleteAdminDiscoveryCase(token: string, id: string) {
+  const res = await fetch(
+    `${getServerBaseUrl()}/api/admin/content/discovery/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: authHeaders(token),
     },
   );
   return parseOrThrow(res);

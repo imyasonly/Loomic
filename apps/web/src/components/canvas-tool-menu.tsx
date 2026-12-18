@@ -116,6 +116,7 @@ type CanvasToolMenuProps = {
   leftPanelOpen?: boolean;
   projectId?: string;
   canvasId?: string;
+  onAskAgent?: () => void;
 };
 
 function shortFileId(): string {
@@ -194,6 +195,7 @@ export function CanvasToolMenu({
   leftPanelOpen,
   projectId,
   canvasId,
+  onAskAgent,
 }: CanvasToolMenuProps) {
   const { success: toastSuccess, error: toastError } = useToast();
   const [activeTool, setActiveTool] = useState<string>("selection");
@@ -492,6 +494,24 @@ export function CanvasToolMenu({
                   : undefined);
               const previewUrl = dataUrl || storageUrl || "";
               if (previewUrl) {
+                const batchGroupId =
+                  typeof sel.customData?.batchGroupId === "string"
+                    ? sel.customData.batchGroupId
+                    : undefined;
+                const batchSiblingCount = batchGroupId
+                  ? elements.filter(
+                      (other: any) =>
+                        !other.isDeleted &&
+                        other.id !== sel.id &&
+                        other.customData?.batchGroupId === batchGroupId,
+                    ).length
+                  : 0;
+                const inputImages = Array.isArray(sel.customData?.inputImages)
+                  ? sel.customData.inputImages.filter(
+                      (u: unknown): u is string => typeof u === "string",
+                    )
+                  : undefined;
+
                 setSelectionTarget({
                   kind: "image",
                   id: sel.id as string,
@@ -506,6 +526,9 @@ export function CanvasToolMenu({
                   model: sel.customData?.model as string | undefined,
                   aspectRatio: sel.customData?.aspectRatio as string | undefined,
                   quality: sel.customData?.quality as string | undefined,
+                  inputImages,
+                  batchGroupId,
+                  batchSiblingCount,
                 });
               }
             }
@@ -824,6 +847,34 @@ export function CanvasToolMenu({
     ],
   );
 
+  const handleKeepBestInBatch = useCallback(
+    (target: SelectedImageActionTarget) => {
+      if (!excalidrawApi || !target.batchGroupId) return;
+      const all = excalidrawApi.getSceneElements() as any[];
+      let removed = 0;
+      const updated = all.map((el) => {
+        if (
+          !el.isDeleted &&
+          el.id !== target.id &&
+          el.customData?.batchGroupId === target.batchGroupId
+        ) {
+          removed += 1;
+          return { ...el, isDeleted: true };
+        }
+        return el;
+      });
+      if (removed > 0) {
+        excalidrawApi.updateScene({
+          elements: updated,
+          appState: { selectedElementIds: { [target.id]: true } },
+          captureUpdate: "IMMEDIATELY",
+        });
+        toastSuccess(`已保留当前图片，清理了同批 ${removed} 张草稿`);
+      }
+    },
+    [excalidrawApi, toastSuccess],
+  );
+
   const handleInspectMedia = useCallback(
     (target: SelectedImageActionTarget | SelectedVideoActionTarget) => {
       if (target.kind === "image") {
@@ -836,6 +887,7 @@ export function CanvasToolMenu({
           model: target.model ?? null,
           aspectRatio: target.aspectRatio ?? null,
           quality: target.quality ?? null,
+          inputImages: target.inputImages,
           width: Math.round(target.bounds.width),
           height: Math.round(target.bounds.height),
         });
@@ -998,6 +1050,8 @@ export function CanvasToolMenu({
           }
           onRecallVideoParams={handleRecallVideoParams}
           onOpenStoryboard={handleOpenStoryboard}
+          onKeepBestInBatch={handleKeepBestInBatch}
+          onAskAgent={onAskAgent}
         />
       )}
 

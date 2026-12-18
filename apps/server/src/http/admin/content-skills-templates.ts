@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { adminUpsertBrandTemplateRequestSchema } from "@loomic/shared";
 
@@ -146,6 +147,82 @@ export async function registerAdminContentSkillsTemplateRoutes(
     },
   );
 
+  app.post("/api/admin/content/discovery", async (request, reply) => {
+    const ctx = await deps.guard.requireAdmin(request, reply, "content:write");
+    if (!ctx) return;
+
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const categoryKey = typeof body.category_key === "string" ? body.category_key.trim() : "";
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const coverImageUrl =
+      typeof body.cover_image_url === "string" ? body.cover_image_url.trim() : "";
+    const seedPrompt = typeof body.seed_prompt === "string" ? body.seed_prompt.trim() : "";
+
+    if (!categoryKey || !title || !coverImageUrl || !seedPrompt) {
+      return reply.code(400).send({
+        error: {
+          code: "invalid_payload",
+          message: "category_key, title, cover_image_url and seed_prompt are required",
+        },
+      });
+    }
+
+    const id =
+      typeof body.id === "string" && body.id.trim()
+        ? body.id.trim()
+        : `disc-${randomUUID().slice(0, 8)}`;
+    const authorName =
+      typeof body.author_name === "string" && body.author_name.trim()
+        ? body.author_name.trim()
+        : "Loomic Studio";
+    const authorAvatarUrl =
+      typeof body.author_avatar_url === "string" ? body.author_avatar_url.trim() : "";
+    const caseUrl =
+      typeof body.case_url === "string" && body.case_url.trim()
+        ? body.case_url.trim()
+        : coverImageUrl;
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = deps.getAdminClient() as any;
+    const { data, error } = await db
+      .from("home_discovery_cases")
+      .insert({
+        id,
+        category_key: categoryKey,
+        title,
+        cover_image_url: coverImageUrl,
+        author_name: authorName,
+        author_avatar_url: authorAvatarUrl,
+        case_url: caseUrl,
+        seed_prompt: seedPrompt,
+        view_count: Number.isFinite(Number(body.view_count)) ? Number(body.view_count) : 0,
+        like_count: Number.isFinite(Number(body.like_count)) ? Number(body.like_count) : 0,
+        sort_order: Number.isFinite(Number(body.sort_order)) ? Number(body.sort_order) : 99,
+        is_active: body.is_active !== false,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      return reply
+        .code(400)
+        .send({ error: { code: "content_create_failed", message: error.message } });
+    }
+
+    await writeAuditLog(deps.getAdminClient(), {
+      actorUserId: ctx.user.id,
+      actorEmail: ctx.user.email,
+      actorRole: ctx.role,
+      action: "content.discovery.create",
+      targetType: "home_discovery_case",
+      targetId: String(data.id),
+      afterState: data,
+      ipAddress: ctx.ipAddress,
+    });
+
+    return reply.code(201).send({ discoveryCase: data });
+  });
+
   app.patch<{ Params: { id: string } }>(
     "/api/admin/content/discovery/:id",
     async (request, reply) => {
@@ -161,7 +238,11 @@ export async function registerAdminContentSkillsTemplateRoutes(
         "title",
         "cover_image_url",
         "author_name",
+        "author_avatar_url",
         "case_url",
+        "seed_prompt",
+        "view_count",
+        "like_count",
         "sort_order",
         "is_active",
       ]) {
@@ -193,6 +274,39 @@ export async function registerAdminContentSkillsTemplateRoutes(
       });
 
       return reply.code(200).send({ discoveryCase: data });
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/api/admin/content/discovery/:id",
+    async (request, reply) => {
+      const ctx = await deps.guard.requireAdmin(request, reply, "content:write");
+      if (!ctx) return;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = deps.getAdminClient() as any;
+      const { error } = await db
+        .from("home_discovery_cases")
+        .delete()
+        .eq("id", request.params.id);
+
+      if (error) {
+        return reply
+          .code(400)
+          .send({ error: { code: "content_delete_failed", message: error.message } });
+      }
+
+      await writeAuditLog(deps.getAdminClient(), {
+        actorUserId: ctx.user.id,
+        actorEmail: ctx.user.email,
+        actorRole: ctx.role,
+        action: "content.discovery.delete",
+        targetType: "home_discovery_case",
+        targetId: request.params.id,
+        ipAddress: ctx.ipAddress,
+      });
+
+      return reply.code(200).send({ ok: true });
     },
   );
 

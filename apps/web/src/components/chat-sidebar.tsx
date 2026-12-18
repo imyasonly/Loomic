@@ -62,6 +62,7 @@ type ChatSidebarProps = {
   currentBrandKitId?: string | null;
   ws: WebSocketHandle;
   selectedCanvasElements?: CanvasSelectedElement[];
+  focusTick?: number;
   hideCollapsedTrigger?: boolean;
 };
 
@@ -100,6 +101,7 @@ export function ChatSidebar({
   currentBrandKitId,
   ws,
   selectedCanvasElements,
+  focusTick = 0,
   hideCollapsedTrigger = false,
 }: ChatSidebarProps) {
   const breakpoint = useBreakpoint();
@@ -152,6 +154,14 @@ export function ChatSidebar({
     requiredAmount: number;
   } | null>(null);
   const chatInputRef = useRef<import("./chat-input").ChatInputHandle>(null);
+
+  useEffect(() => {
+    if (focusTick > 0 && open) {
+      requestAnimationFrame(() => {
+        chatInputRef.current?.focus();
+      });
+    }
+  }, [focusTick, open]);
 
   const initialPromptSent = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);

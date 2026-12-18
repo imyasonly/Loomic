@@ -28,6 +28,8 @@ type ChatInputProps = {
 export type ChatInputHandle = {
   /** Remove the @query text from input after picker selection */
   clearAtQuery: () => void;
+  /** Focus the chat textarea programmatically */
+  focus: () => void;
 };
 
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
@@ -58,6 +60,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         if (lastAtIdx === -1) return prev;
         return prev.slice(0, lastAtIdx);
       });
+    },
+    focus() {
+      textareaRef.current?.focus();
     },
   }));
 

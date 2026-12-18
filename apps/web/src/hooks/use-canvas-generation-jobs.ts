@@ -141,6 +141,7 @@ export function useCanvasGenerationJobs(options: {
         quality: string;
         stylePreset?: string | undefined;
         inputImages?: string[] | undefined;
+        batchGroupId?: string | undefined;
       },
     ): Promise<string | undefined> => {
       const api = apiRef.current;
@@ -182,6 +183,7 @@ export function useCanvasGenerationJobs(options: {
           ...(result.inputImages?.length
             ? { inputImages: result.inputImages }
             : {}),
+          ...(result.batchGroupId ? { batchGroupId: result.batchGroupId } : {}),
           generatedAt: Date.now(),
         },
       });
@@ -287,6 +289,7 @@ export function useCanvasGenerationJobs(options: {
       stylePreset?: string | undefined;
       cameraMotion?: string | undefined;
       inputImages?: string[] | undefined;
+      batchGroupId?: string | undefined;
     }) => {
       const { taskId, jobId, kind, elementId } = params;
       if (activeTimersRef.current.has(taskId)) return;
@@ -363,6 +366,9 @@ export function useCanvasGenerationJobs(options: {
                 ...(params.inputImages?.length
                   ? { inputImages: params.inputImages }
                   : {}),
+                ...(params.batchGroupId
+                  ? { batchGroupId: params.batchGroupId }
+                  : {}),
               });
             } else {
               resultElementId = await finalizeVideoOnCanvas(elementId, {
@@ -383,6 +389,9 @@ export function useCanvasGenerationJobs(options: {
                   : {}),
                 ...(params.inputImages?.length
                   ? { inputImages: params.inputImages }
+                  : {}),
+                ...(params.batchGroupId
+                  ? { batchGroupId: params.batchGroupId }
                   : {}),
               });
             }
@@ -526,6 +535,8 @@ export function useCanvasGenerationJobs(options: {
 
       const GAP = 24;
       const targetElementIds: string[] = [input.primaryElementId];
+      const batchGroupId =
+        input.batchCount > 1 ? `batch-${Date.now()}-${generateShortId().slice(0, 6)}` : undefined;
 
       // Create sibling placeholders arranged neatly in a grid for batchCount 2 or 4
       for (let i = 1; i < input.batchCount; i++) {
@@ -609,6 +620,7 @@ export function useCanvasGenerationJobs(options: {
                 quality: input.quality,
                 stylePreset: input.stylePreset,
                 inputImages: input.inputImages,
+                batchGroupId,
               });
             } else {
               // Synchronous fallback when worker queue is not enabled
@@ -621,6 +633,7 @@ export function useCanvasGenerationJobs(options: {
                 quality: input.quality,
                 stylePreset: input.stylePreset,
                 inputImages: input.inputImages,
+                batchGroupId,
               });
               updateTask(taskId, {
                 status: "succeeded",

@@ -92,6 +92,7 @@ export function VideoGeneratorPanel({
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [showParamsPopover, setShowParamsPopover] = useState(false);
   const [pickingSlot, setPickingSlot] = useState<"first" | "last" | null>(null);
+  const [dropSlot, setDropSlot] = useState<"first" | "last" | null>(null);
   const [firstFrame, setFirstFrame] = useState<FrameAsset | null>(() =>
     data.firstFrameUrl
       ? { previewUrl: data.firstFrameUrl, sourceUrl: data.firstFrameUrl }
@@ -297,19 +298,41 @@ export function VideoGeneratorPanel({
     [excalidrawApi, elementId],
   );
 
-  const handleFileUpload = useCallback(
-    (slot: "first" | "last") => (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+  const loadFileIntoSlot = useCallback(
+    (slot: "first" | "last", file: File) => {
+      if (!file.type.startsWith("image/")) return;
       const reader = new FileReader();
       reader.onload = () => {
         const url = reader.result as string;
         applyFrame(slot, { previewUrl: url, sourceUrl: url });
       };
       reader.readAsDataURL(file);
-      e.target.value = "";
     },
     [applyFrame],
+  );
+
+  const handleFileUpload = useCallback(
+    (slot: "first" | "last") => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      loadFileIntoSlot(slot, file);
+      e.target.value = "";
+    },
+    [loadFileIntoSlot],
+  );
+
+  const handlePaste = useCallback(
+    (e: React.ClipboardEvent) => {
+      const file = Array.from(e.clipboardData.items)
+        .filter((item) => item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .find((f): f is File => f !== null);
+      if (!file) return;
+      e.preventDefault();
+      // Fill first frame if empty, otherwise fill last frame
+      loadFileIntoSlot(firstFrame ? "last" : "first", file);
+    },
+    [firstFrame, loadFileIntoSlot],
   );
 
   const handleSwapFrames = useCallback(() => {
@@ -397,6 +420,7 @@ export function VideoGeneratorPanel({
       className="fixed z-[100] w-[min(94vw,540px)] rounded-2xl border border-border bg-card/95 p-3 shadow-float backdrop-blur-lg"
       onKeyDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
+      onPaste={handlePaste}
     >
       {/* First & Last Frame Slots with Local Upload + Pick from Canvas */}
       <div className="relative mb-2.5 flex items-center gap-2 border-b border-border/60 pb-2.5">
@@ -415,8 +439,29 @@ export function VideoGeneratorPanel({
           onChange={handleFileUpload("last")}
         />
 
-        {/* First Frame Card */}
-        <div className="flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 p-1.5">
+        {/* First Frame Card (supports drag-and-drop) */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDropSlot("first");
+          }}
+          onDragLeave={() => setDropSlot(null)}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setDropSlot(null);
+            const file = Array.from(e.dataTransfer.files).find((f) =>
+              f.type.startsWith("image/"),
+            );
+            if (file) loadFileIntoSlot("first", file);
+          }}
+          className={cn(
+            "flex items-center gap-1.5 rounded-xl border bg-muted/40 p-1.5 transition-colors",
+            dropSlot === "first"
+              ? "border-foreground ring-2 ring-foreground/20"
+              : "border-border",
+          )}
+        >
           <div className="relative h-14 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
             {firstFrame ? (
               <>
@@ -486,8 +531,29 @@ export function VideoGeneratorPanel({
           <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
 
-        {/* Last Frame Card */}
-        <div className="flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 p-1.5">
+        {/* Last Frame Card (supports drag-and-drop) */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDropSlot("last");
+          }}
+          onDragLeave={() => setDropSlot(null)}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setDropSlot(null);
+            const file = Array.from(e.dataTransfer.files).find((f) =>
+              f.type.startsWith("image/"),
+            );
+            if (file) loadFileIntoSlot("last", file);
+          }}
+          className={cn(
+            "flex items-center gap-1.5 rounded-xl border bg-muted/40 p-1.5 transition-colors",
+            dropSlot === "last"
+              ? "border-foreground ring-2 ring-foreground/20"
+              : "border-border",
+          )}
+        >
           <div className="relative h-14 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
             {lastFrame ? (
               <>
