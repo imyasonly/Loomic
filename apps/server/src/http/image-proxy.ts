@@ -11,15 +11,22 @@ export function registerImageProxyRoute(app: FastifyInstance) {
     "pbxt.replicate.delivery",
     "r2.dev",
     "r2.cloudflarestorage.com",
+    "supabase.co",
     "riffwave.top",
+    "localhost",
+    "127.0.0.1",
   ];
 
   const dynamicSources = [
     process.env.S3_PUBLIC_BASE_URL,
     process.env.S3_ENDPOINT,
+    process.env.R2_PUBLIC_BASE_URL,
+    process.env.R2_ENDPOINT,
     process.env.ROCK_S3_PUBLIC_BASE_URL,
     process.env.ROCK_S3_ENDPOINT,
+    process.env.SUPABASE_URL,
     process.env.LOOMIC_WEB_ORIGIN,
+    process.env.NEXT_PUBLIC_SERVER_BASE_URL,
   ].filter((v): v is string => Boolean(v));
 
   const dynamicAllowed = dynamicSources.flatMap((raw) => {
@@ -48,7 +55,15 @@ export function registerImageProxyRoute(app: FastifyInstance) {
       return reply.status(400).send({ error: "Invalid URL" });
     }
 
-    if (!allowed.some((domain) => parsedUrl.hostname.endsWith(domain))) {
+    const requestHost = request.headers.host?.split(":")[0];
+    const isAllowed =
+      allowed.some(
+        (domain) =>
+          parsedUrl.hostname === domain ||
+          parsedUrl.hostname.endsWith(`.${domain}`),
+      ) || (requestHost != null && parsedUrl.hostname === requestHost);
+
+    if (!isAllowed) {
       return reply.status(403).send({ error: "Domain not allowed" });
     }
 

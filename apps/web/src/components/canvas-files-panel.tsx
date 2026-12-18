@@ -145,43 +145,56 @@ const AssetCard = memo(function AssetCard({
         </div>
       </button>
 
-      {/* Card footer */}
-      <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground">
+      {/* Quick hover action pill bar on thumbnail — keeps footer title spacious */}
+      <div className="pointer-events-none absolute inset-x-1.5 top-1.5 flex justify-end gap-1 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPreview(asset);
+          }}
+          title="放大预览与配方"
+          aria-label={`预览 ${asset.name}`}
+          className="flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm transition-colors hover:bg-black/85"
+        >
+          <Expand className="h-3 w-3" aria-hidden="true" />
+        </button>
+        {asset.mediaType === "image" && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onImageToVideo(asset);
+            }}
+            title="以此图为首帧生视频"
+            aria-label={`用 ${asset.name} 生成视频`}
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm transition-colors hover:bg-black/85"
+          >
+            <Film className="h-3 w-3" aria-hidden="true" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDownload(asset);
+          }}
+          title="下载"
+          aria-label={`下载 ${asset.name}`}
+          className="flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm transition-colors hover:bg-black/85"
+        >
+          <Download className="h-3 w-3" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Card footer — full width dedicated to readable title */}
+      <div className="px-2 py-1.5">
+        <span
+          title={asset.name}
+          className="block truncate text-[11px] font-medium leading-tight text-foreground"
+        >
           {asset.name}
         </span>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => onPreview(asset)}
-            title="放大预览与配方"
-            aria-label={`预览 ${asset.name}`}
-            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Expand className="h-3 w-3" aria-hidden="true" />
-          </button>
-          {asset.mediaType === "image" && (
-            <button
-              type="button"
-              onClick={() => onImageToVideo(asset)}
-              title="以此图为首帧生视频"
-              aria-label={`用 ${asset.name} 生成视频`}
-              className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Film className="h-3 w-3" aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onDownload(asset)}
-            title="下载"
-            aria-label={`下载 ${asset.name}`}
-            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Download className="h-3 w-3" aria-hidden="true" />
-          </button>
-        </div>
       </div>
     </div>
   );
@@ -211,7 +224,15 @@ export function CanvasFilesPanel({
       if (el.type === "image" && el.fileId) {
         imgIdx++;
         const file = files[el.fileId];
-        const url = file?.dataURL || el.customData?.storageUrl || "";
+        const storageUrl =
+          (typeof el.customData?.storageUrl === "string" &&
+            el.customData.storageUrl) ||
+          (typeof file?.storageUrl === "string" && file.storageUrl) ||
+          undefined;
+        const url =
+          (typeof file?.dataURL === "string" && file.dataURL) ||
+          storageUrl ||
+          "";
         const title =
           el.customData?.title ||
           el.customData?.label ||
@@ -222,9 +243,7 @@ export function CanvasFilesPanel({
           mediaType: "image",
           name: title,
           url,
-          ...(typeof el.customData?.storageUrl === "string"
-            ? { storageUrl: el.customData.storageUrl }
-            : {}),
+          ...(storageUrl ? { storageUrl } : {}),
           ...(typeof el.customData?.prompt === "string"
             ? { prompt: el.customData.prompt }
             : {}),

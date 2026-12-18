@@ -14,6 +14,7 @@ const DEFAULT_MODEL = "wan-video/wan-2.6";
 // ── Submit function type ───────────────────────────────────────────────────
 
 export type SubmitVideoJobFn = (input: {
+  title?: string;
   prompt: string;
   model: string;
   duration?: number;
@@ -22,6 +23,10 @@ export type SubmitVideoJobFn = (input: {
   inputImages?: string[];
   inputVideo?: string;
   enableAudio?: boolean;
+  placementX?: number;
+  placementY?: number;
+  placementWidth?: number;
+  placementHeight?: number;
 }) => Promise<{
   jobId: string;
   elementId?: string;
@@ -212,6 +217,7 @@ export async function runVideoGenerate(
     try {
       lap("job_submit", { model: input.model });
       const jobResult = await submitVideoJob({
+        title: input.title,
         prompt: input.prompt,
         model: input.model,
         duration: input.duration,
@@ -220,6 +226,10 @@ export async function runVideoGenerate(
         ...(input.inputImages ? { inputImages: input.inputImages } : {}),
         ...(input.inputVideo ? { inputVideo: input.inputVideo } : {}),
         ...(enableAudio != null ? { enableAudio } : {}),
+        ...(input.placementX != null ? { placementX: input.placementX } : {}),
+        ...(input.placementY != null ? { placementY: input.placementY } : {}),
+        ...(input.placementWidth != null ? { placementWidth: input.placementWidth } : {}),
+        ...(input.placementHeight != null ? { placementHeight: input.placementHeight } : {}),
       });
 
       if (jobResult.error) {

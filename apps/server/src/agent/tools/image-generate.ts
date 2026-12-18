@@ -141,6 +141,10 @@ export type SubmitImageJobFn = (input: {
   aspectRatio: string;
   inputImages?: string[];
   quality?: string;
+  placementX?: number;
+  placementY?: number;
+  placementWidth?: number;
+  placementHeight?: number;
 }) => Promise<{
   jobId: string;
   elementId?: string;
@@ -204,6 +208,10 @@ export async function runImageGenerate(
         aspectRatio: input.aspectRatio ?? "1:1",
         ...(input.quality ? { quality: input.quality } : {}),
         ...(input.inputImages ? { inputImages: input.inputImages } : {}),
+        ...(input.placementX != null ? { placementX: input.placementX } : {}),
+        ...(input.placementY != null ? { placementY: input.placementY } : {}),
+        ...(input.placementWidth != null ? { placementWidth: input.placementWidth } : {}),
+        ...(input.placementHeight != null ? { placementHeight: input.placementHeight } : {}),
       });
 
       if (jobResult.error) {

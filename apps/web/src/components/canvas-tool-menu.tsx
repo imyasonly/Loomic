@@ -480,12 +480,16 @@ export function CanvasToolMenu({
               prevSelectionKeyRef.current = key;
               const files: Record<string, any> = excalidrawApi.getFiles() ?? {};
               const file = files[sel.fileId];
-              const dataUrl: string = file?.dataURL ?? "";
+              const dataUrl: string =
+                typeof file?.dataURL === "string" ? file.dataURL : "";
               const storageUrl: string | undefined =
-                typeof sel.customData?.storageUrl === "string" &&
+                (typeof sel.customData?.storageUrl === "string" &&
                 sel.customData.storageUrl
                   ? sel.customData.storageUrl
-                  : undefined;
+                  : undefined) ??
+                (typeof file?.storageUrl === "string" && file.storageUrl
+                  ? file.storageUrl
+                  : undefined);
               const previewUrl = dataUrl || storageUrl || "";
               if (previewUrl) {
                 setSelectionTarget({

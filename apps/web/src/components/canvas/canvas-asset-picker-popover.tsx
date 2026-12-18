@@ -22,11 +22,15 @@ export function collectCanvasImages(excalidrawApi: any): PickedCanvasImage[] {
     if (el.isDeleted || el.type !== "image" || !el.fileId) continue;
     idx += 1;
     const file = files[el.fileId];
-    const dataURL: string = file?.dataURL ?? "";
+    const dataURL: string =
+      typeof file?.dataURL === "string" ? file.dataURL : "";
     const storageUrl: string | undefined =
-      typeof el.customData?.storageUrl === "string" && el.customData.storageUrl
+      (typeof el.customData?.storageUrl === "string" && el.customData.storageUrl
         ? el.customData.storageUrl
-        : undefined;
+        : undefined) ??
+      (typeof file?.storageUrl === "string" && file.storageUrl
+        ? file.storageUrl
+        : undefined);
     const previewUrl = dataURL || storageUrl || "";
     if (!previewUrl) continue;
     list.push({

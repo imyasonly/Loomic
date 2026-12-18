@@ -581,12 +581,12 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               if (canvasId && result.object_path) {
                 try {
                   const writerClient = createClient(accessToken) as UserSupabaseClient;
-                  const explicitPlacement = (input as any).placementX != null && (input as any).placementY != null
+                  const explicitPlacement = input.placementX != null && input.placementY != null
                     ? {
-                        x: (input as any).placementX,
-                        y: (input as any).placementY,
-                        width: (input as any).placementWidth ?? 512,
-                        height: (input as any).placementHeight ?? 512,
+                        x: input.placementX,
+                        y: input.placementY,
+                        width: input.placementWidth ?? 512,
+                        height: input.placementHeight ?? 512,
                       }
                     : undefined;
 
@@ -599,6 +599,11 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                       height: result.height ?? 1024,
                       mimeType: result.mime_type ?? "image/png",
                       title: input.title,
+                      prompt: input.prompt,
+                      model: input.model,
+                      aspectRatio: input.aspectRatio,
+                      ...(input.quality ? { quality: input.quality } : {}),
+                      ...(result.signed_url ? { storageUrl: result.signed_url } : {}),
                     },
                     explicitPlacement,
                   );

@@ -130,15 +130,35 @@ export function createExcalidrawImageElement(opts: {
 
 /**
  * Fetch an image URL and convert it to a data URL string.
- * Routes through the server proxy to bypass browser CORS restrictions.
+ * Routes through the server proxy to bypass browser CORS restrictions,
+ * with direct fetch fallback for same-origin or relative assets.
  */
 export async function fetchAsDataURL(url: string): Promise<string> {
-  const proxyUrl = `${getServerBaseUrl()}/api/proxy-image?url=${encodeURIComponent(url)}`;
+  if (url.startsWith("data:")) return url;
 
-  const response = await fetch(proxyUrl);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch image: ${response.status}`);
+  const isHttp = url.startsWith("http://") || url.startsWith("https://");
+  let response: Response | null = null;
+
+  if (isHttp) {
+    try {
+      const proxyUrl = `${getServerBaseUrl()}/api/proxy-image?url=${encodeURIComponent(url)}`;
+      const proxyResp = await fetch(proxyUrl);
+      if (proxyResp.ok) {
+        response = proxyResp;
+      }
+    } catch {
+      // Fall through to direct fetch
+    }
   }
+
+  if (!response) {
+    const directResp = await fetch(url);
+    if (!directResp.ok) {
+      throw new Error(`Failed to fetch image: ${directResp.status}`);
+    }
+    response = directResp;
+  }
+
   const blob = await response.blob();
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

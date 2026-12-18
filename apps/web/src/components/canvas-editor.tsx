@@ -10,7 +10,7 @@ import type { WebSocketHandle } from "../hooks/use-websocket";
 import { getServerBaseUrl } from "../lib/env";
 import { saveCanvas, uploadThumbnail } from "../lib/server-api";
 import { VideoCanvasElement } from "./canvas/video-canvas-element";
-import { isVideoUrl } from "../lib/canvas-elements";
+import { fetchAsDataURL, isVideoUrl } from "../lib/canvas-elements";
 import { CanvasToolMenu } from "./canvas-tool-menu";
 import { normalizeCanvasElements } from "../lib/canvas-normalize";
 import { ErrorBoundary } from "./error-boundary";
@@ -124,7 +124,7 @@ export function CanvasEditor({
     return { inlineFiles: inline, pendingUrls: pending };
   }, [initialContent.files]);
 
-  // Lazily resolve storage URLs and inject into Excalidraw
+  // Lazily resolve storage URLs (via CORS-safe proxy) and inject into Excalidraw
   useEffect(() => {
     if (!excalidrawApi || pendingUrls.length === 0) return;
     let cancelled = false;
@@ -134,23 +134,15 @@ export function CanvasEditor({
       await Promise.all(
         pendingUrls.map(async ({ fileId, url, meta }) => {
           try {
-            const resp = await fetch(url);
-            if (!resp.ok) {
-              console.warn(`[canvas-editor] Failed to fetch file ${fileId}: ${resp.status}`);
-              return;
-            }
-            const blob = await resp.blob();
-            const reader = new FileReader();
-            const dataURL = await new Promise<string>((resolve, reject) => {
-              reader.onload = () => resolve(reader.result as string);
-              reader.onerror = reject;
-              reader.readAsDataURL(blob);
-            });
+            const dataURL = await fetchAsDataURL(url);
+            const mimeFromData = dataURL.match(/^data:([^;]+);/)?.[1];
             resolved[fileId] = {
               id: meta.id ?? fileId,
-              mimeType: meta.mimeType ?? blob.type,
+              mimeType: meta.mimeType ?? mimeFromData ?? "image/png",
               created: meta.created ?? Date.now(),
               dataURL,
+              storageUrl: url,
+              ...(typeof meta.ossRef === "string" ? { ossRef: meta.ossRef } : {}),
             };
           } catch (err) {
             console.warn(`[canvas-editor] Failed to resolve file ${fileId}:`, err);
@@ -159,6 +151,12 @@ export function CanvasEditor({
       );
       if (!cancelled && Object.keys(resolved).length > 0) {
         excalidrawApi.addFiles(Object.values(resolved));
+        // Nudge scene version so Excalidraw & asset drawers immediately re-render hydrated images
+        const currentEls = excalidrawApi.getSceneElements();
+        excalidrawApi.updateScene({
+          elements: [...currentEls],
+          captureUpdate: "NONE",
+        });
         console.log(`[canvas-editor] Resolved ${Object.keys(resolved).length} storage files`);
       }
     }
@@ -237,16 +235,28 @@ export function CanvasEditor({
       pendingSaveRef.current = { elements: [] as any, appState: {}, files: {} };
 
       saveTimerRef.current = setTimeout(() => {
-        // Build the full payload only when the debounce fires
+        // Build the full payload only when the debounce fires.
+        // Preserve any initial OSS-backed files whose dataURL hasn't hydrated yet
+        // so auto-save never wipes persisted storage references.
         const files: Record<string, Record<string, unknown>> = {};
+        for (const [id, initFile] of Object.entries(initialFilesRef.current)) {
+          if (typeof initFile.ossRef === "string" || typeof initFile.storageUrl === "string") {
+            files[id] = { ...initFile };
+          }
+        }
         if (excalidrawApi) {
           const rawFiles = excalidrawApi.getFiles() as Record<string, any>;
           for (const [id, file] of Object.entries(rawFiles)) {
+            const existing = files[id];
+            const hasDataUrl = typeof file.dataURL === "string" && file.dataURL.startsWith("data:");
             files[id] = {
-              id: file.id,
-              dataURL: file.dataURL,
-              mimeType: file.mimeType,
-              created: file.created,
+              ...(existing ?? {}),
+              id: file.id ?? id,
+              ...(hasDataUrl ? { dataURL: file.dataURL } : {}),
+              mimeType: file.mimeType ?? existing?.mimeType,
+              created: file.created ?? existing?.created,
+              ...(typeof file.storageUrl === "string" ? { storageUrl: file.storageUrl } : {}),
+              ...(typeof file.ossRef === "string" ? { ossRef: file.ossRef } : {}),
             };
           }
         }
@@ -454,12 +464,22 @@ export function CanvasEditor({
         return null;
       }
       const files: Record<string, Record<string, unknown>> = {};
+      for (const [id, initFile] of Object.entries(initialFilesRef.current)) {
+        if (typeof initFile.ossRef === "string" || typeof initFile.storageUrl === "string") {
+          files[id] = { ...initFile };
+        }
+      }
       for (const [id, file] of Object.entries(rawFiles)) {
+        const existing = files[id];
+        const hasDataUrl = typeof file.dataURL === "string" && file.dataURL.startsWith("data:");
         files[id] = {
-          id: file.id,
-          dataURL: file.dataURL,
-          mimeType: file.mimeType,
-          created: file.created,
+          ...(existing ?? {}),
+          id: file.id ?? id,
+          ...(hasDataUrl ? { dataURL: file.dataURL } : {}),
+          mimeType: file.mimeType ?? existing?.mimeType,
+          created: file.created ?? existing?.created,
+          ...(typeof file.storageUrl === "string" ? { storageUrl: file.storageUrl } : {}),
+          ...(typeof file.ossRef === "string" ? { ossRef: file.ossRef } : {}),
         };
       }
       return {

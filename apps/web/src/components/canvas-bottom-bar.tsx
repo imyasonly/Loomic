@@ -33,6 +33,7 @@ const MinusIcon = ({ className }: { className?: string }) => <Ico className={cla
 const PlusIcon = ({ className }: { className?: string }) => <Ico className={className}><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></Ico>;
 const LayersIcon = ({ className }: { className?: string }) => <Ico className={className} vb="0 0 20 20" fill="currentColor"><path d="M17.189 12.48a.65.65 0 0 1 .622 1.141l-7.5 4.1a.65.65 0 0 1-.623 0l-7.5-4.1a.65.65 0 0 1 .624-1.14L10 16.41zm0-3.036a.65.65 0 0 1 .622 1.14l-7.5 4.1a.65.65 0 0 1-.623 0l-7.5-4.1a.65.65 0 0 1 .624-1.14L10 13.374zm-7.426-7.2a.65.65 0 0 1 .549.035l7.5 4.1a.651.651 0 0 1 0 1.14l-7.5 4.101a.65.65 0 0 1-.624 0l-7.5-4.1a.651.651 0 0 1 0-1.14l7.5-4.101zM3.854 6.948 10 10.31l6.145-3.36L10 3.59z" /></Ico>;
 const FileIcon = ({ className }: { className?: string }) => <Ico className={className} vb="0 0 24 24"><path d="M9 17h6M9 13h6M13 3H8.2c-1.12 0-1.68 0-2.108.218a2 2 0 0 0-.874.874C5 4.52 5 5.08 5 6.2v11.6c0 1.12 0 1.68.218 2.108a2 2 0 0 0 .874.874C6.52 21 7.08 21 8.2 21h7.6c1.12 0 1.68 0 2.108-.218a2 2 0 0 0 .874-.874C19 19.48 19 18.92 19 17.8V9m-6-6 6 6m-6-6v4.4c0 .56 0 .84.109 1.054a1 1 0 0 0 .437.437C13.76 9 14.04 9 14.6 9H19" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></Ico>;
+const TidyIcon = ({ className }: { className?: string }) => <Ico className={className} vb="0 0 20 20"><rect x="2.5" y="2.5" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.5" /><rect x="11.5" y="2.5" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.5" /><rect x="2.5" y="11.5" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.5" /><rect x="11.5" y="11.5" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.5" /></Ico>;
 const CloseIcon = ({ className }: { className?: string }) => <Ico className={className}><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></Ico>;
 
 /* checkerboard pattern for "transparent" swatch */
@@ -199,6 +200,92 @@ export function CanvasBottomBar({ excalidrawApi, layersOpen, onToggleLayers, fil
   const handleToggleLayers = useCallback(() => { closeAllPopovers(); onToggleLayers(); }, [closeAllPopovers, onToggleLayers]);
   const handleToggleFiles = useCallback(() => { closeAllPopovers(); onToggleFiles(); }, [closeAllPopovers, onToggleFiles]);
 
+  /**
+   * One-click auto-tidy: separates overlapping image/video elements into a clean,
+   * non-overlapping gallery grid cleanly beside existing text/brand-spec blocks.
+   */
+  const handleTidyLayout = useCallback(() => {
+    if (!excalidrawApi) return;
+    closeAllPopovers();
+    const allElements = excalidrawApi.getSceneElements() as ExcalidrawEl[];
+    const live = allElements.filter((el) => !el.isDeleted);
+    if (live.length < 2) return;
+
+    const isMedia = (el: ExcalidrawEl) =>
+      el.type === "image" ||
+      (el.type === "embeddable" && Boolean(el.customData?.isVideo || el.link));
+
+    const mediaEls = live.filter(isMedia);
+    if (mediaEls.length === 0) return;
+
+    const nonMediaEls = live.filter((el) => !isMedia(el));
+
+    // Anchor gallery zone cleanly to the right of non-media text/shapes (or at (0,0) if media-only)
+    const GAP = 48;
+    const COLS = mediaEls.length <= 2 ? mediaEls.length : 3;
+    let startX = 0;
+    let startY = 0;
+
+    if (nonMediaEls.length > 0) {
+      const maxNonMediaRight = Math.max(
+        ...nonMediaEls.map((el) => (Number(el.x) || 0) + (Number(el.width) || 0)),
+      );
+      const minNonMediaTop = Math.min(
+        ...nonMediaEls.map((el) => Number(el.y) || 0),
+      );
+      startX = Math.round(maxNonMediaRight + 80);
+      startY = Math.round(minNonMediaTop);
+    }
+
+    // Sort media in natural reading order (top-to-bottom, left-to-right)
+    const orderedMedia = [...mediaEls].sort((a, b) =>
+      Math.abs((a.y ?? 0) - (b.y ?? 0)) > 140
+        ? (a.y ?? 0) - (b.y ?? 0)
+        : (a.x ?? 0) - (b.x ?? 0),
+    );
+
+    // Lay out into neat rows with zero overlap
+    const placements = new Map<string, { x: number; y: number }>();
+    let curY = startY;
+    for (let i = 0; i < orderedMedia.length; i += COLS) {
+      const row = orderedMedia.slice(i, i + COLS);
+      let curX = startX;
+      let rowMaxH = 0;
+      for (const el of row) {
+        const w = Number(el.width) || 400;
+        const h = Number(el.height) || 400;
+        placements.set(el.id, { x: curX, y: curY });
+        curX += w + GAP;
+        if (h > rowMaxH) rowMaxH = h;
+      }
+      curY += rowMaxH + GAP;
+    }
+
+    const updated = allElements.map((el) => {
+      const pos = placements.get(el.id);
+      if (!pos) return el;
+      return {
+        ...el,
+        x: pos.x,
+        y: pos.y,
+        version: ((el.version as number) ?? 1) + 1,
+        versionNonce: Math.floor(Math.random() * 2_000_000_000),
+        updated: Date.now(),
+      };
+    });
+
+    excalidrawApi.updateScene({
+      elements: updated,
+      captureUpdate: "IMMEDIATELY",
+    });
+    if (typeof excalidrawApi.scrollToContent === "function") {
+      excalidrawApi.scrollToContent(updated.filter((e) => !e.isDeleted), {
+        fitToViewport: true,
+        animate: true,
+      });
+    }
+  }, [excalidrawApi, closeAllPopovers]);
+
   return (
     <div
       className="absolute bottom-4 z-20 transition-[left] duration-200"
@@ -220,8 +307,13 @@ export function CanvasBottomBar({ excalidrawApi, layersOpen, onToggleLayers, fil
         </button>
 
         {/* ── Files button ── */}
-        <button type="button" className={`${btnClass} ${filesOpen ? "bg-muted text-foreground" : ""}`} onClick={handleToggleFiles} aria-label="生成的文件" title="生成的文件">
+        <button type="button" className={`${btnClass} ${filesOpen ? "bg-muted text-foreground" : ""}`} onClick={handleToggleFiles} aria-label="生成的文件" title="画布资产画廊">
           <FileIcon className="h-3.5 w-3.5" />
+        </button>
+
+        {/* ── Auto-tidy anti-overlap button ── */}
+        <button type="button" className={btnClass} onClick={handleTidyLayout} aria-label="一键整理图文排版" title="一键整理防重叠排版">
+          <TidyIcon className="h-3.5 w-3.5" />
         </button>
 
         {/* ── Divider ── */}

@@ -101,6 +101,16 @@ async function extractFilesToStorage(
   await Promise.all(
     Object.entries(files).map(async ([fileId, fileData]) => {
       const dataURL = fileData.dataURL as string | undefined;
+      const ossRef = fileData.ossRef as string | undefined;
+
+      // Preserve existing OSS marker when client saves before hydrating dataURL
+      if ((!dataURL || !dataURL.startsWith("data:")) && ossRef?.startsWith(OSS_MARKER_PREFIX)) {
+        updatedFiles[fileId] = {
+          ...fileData,
+          dataURL: ossRef,
+        };
+        return;
+      }
 
       // Already extracted to storage — keep marker
       if (dataURL?.startsWith(OSS_MARKER_PREFIX)) {
@@ -195,21 +205,44 @@ async function resolveFilesFromStorage(
     byBucket.set(entry.bucket, list);
   }
 
+  const fileUrlMap = new Map<string, string>();
   for (const [bucket, entries] of byBucket) {
     for (const entry of entries) {
       const { data } = client.storage
         .from(bucket)
         .getPublicUrl(entry.objectPath);
+      fileUrlMap.set(entry.fileId, data.publicUrl);
       updatedFiles[entry.fileId] = {
         ...entry.fileData,
         dataURL: undefined,
+        ossRef: `${OSS_MARKER_PREFIX}${bucket}/${entry.objectPath}`,
         storageUrl: data.publicUrl,
       };
     }
   }
 
+  // Backfill storageUrl onto image elements' customData so asset drawers & pickers
+  // always have a direct preview URL even before Excalidraw finishes base64 hydration.
+  const elements = Array.isArray(content.elements)
+    ? content.elements.map((el) => {
+        const rec = el as Record<string, unknown>;
+        if (rec.type === "image" && typeof rec.fileId === "string") {
+          const resolvedUrl = fileUrlMap.get(rec.fileId);
+          const customData = (rec.customData as Record<string, unknown> | undefined) ?? {};
+          if (resolvedUrl && !customData.storageUrl) {
+            return {
+              ...rec,
+              customData: { ...customData, storageUrl: resolvedUrl },
+            };
+          }
+        }
+        return el;
+      })
+    : content.elements;
+
   return {
     ...content,
+    elements,
     files: updatedFiles,
   } as CanvasContent;
 }

@@ -160,16 +160,16 @@ function DiscoveryCard({
               </span>
             </div>
           )}
+        </div>
 
-          {/* Bottom gradient title + hover prompt preview */}
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-3.5 pt-10">
-            <p className="line-clamp-2 text-sm font-medium leading-snug text-white">
-              {item.title}
-            </p>
-            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-white/75 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-              {item.prompt}
-            </p>
-          </div>
+        {/* Clean non-overlapping text block below media */}
+        <div className="px-3.5 pt-3 pb-1">
+          <p className="line-clamp-2 text-sm font-medium leading-snug text-foreground">
+            {item.title}
+          </p>
+          <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+            {item.prompt}
+          </p>
         </div>
       </button>
 

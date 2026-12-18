@@ -15,7 +15,11 @@ import { ChatCollapsedTrigger, ChatSidebar } from "../../components/chat-sidebar
 import { CanvasEmptyHint } from "../../components/canvas-empty-hint";
 import { CanvasLogoMenu } from "../../components/canvas-logo-menu";
 import { EditableProjectName } from "../../components/editable-project-name";
-import { insertImageOnCanvas, insertVideoOnCanvas } from "../../lib/canvas-elements";
+import {
+  fetchAsDataURL,
+  insertImageOnCanvas,
+  insertVideoOnCanvas,
+} from "../../lib/canvas-elements";
 import { fetchCanvas, fetchProject, ApiAuthError } from "../../lib/server-api";
 import { BrandKitSelector } from "../../components/brand-kit-selector";
 import { CanvasBottomBar } from "../../components/canvas-bottom-bar";
@@ -109,14 +113,104 @@ function CanvasPageContent() {
       const { canvas } = await fetchCanvas(token, canvasData.id);
       const elements = canvas.content.elements ?? [];
       const files = (canvas.content as Record<string, unknown>).files as
-        Record<string, { id: string; dataURL: string; mimeType: string; created: number }> | undefined;
+        | Record<
+            string,
+            {
+              id?: string;
+              dataURL?: string;
+              storageUrl?: string;
+              ossRef?: string;
+              mimeType?: string;
+              created?: number;
+            }
+          >
+        | undefined;
 
-      // Sync files (base64 dataURLs from backend-inserted images) into Excalidraw
+      const existingFiles: Record<string, any> = api.getFiles?.() ?? {};
+      const readyFiles: any[] = [];
+      const pendingResolve: Array<{
+        fileId: string;
+        url: string;
+        meta: Record<string, unknown>;
+      }> = [];
+
       if (files && Object.keys(files).length > 0) {
-        api.addFiles(Object.values(files));
+        for (const [fileId, fileData] of Object.entries(files)) {
+          const id = fileData.id ?? fileId;
+          // 1. If incoming file already has a valid base64 dataURL, add it immediately
+          if (
+            typeof fileData.dataURL === "string" &&
+            fileData.dataURL.startsWith("data:")
+          ) {
+            readyFiles.push({ ...fileData, id });
+            continue;
+          }
+          // 2. If Excalidraw already has a hydrated dataURL for this file, DO NOT overwrite it with undefined
+          const alreadyLoaded = existingFiles[id];
+          if (
+            alreadyLoaded &&
+            typeof alreadyLoaded.dataURL === "string" &&
+            alreadyLoaded.dataURL.startsWith("data:")
+          ) {
+            continue;
+          }
+          // 3. Otherwise queue storageUrl for CORS-safe proxy hydration
+          if (typeof fileData.storageUrl === "string" && fileData.storageUrl) {
+            pendingResolve.push({
+              fileId: id,
+              url: fileData.storageUrl,
+              meta: fileData as Record<string, unknown>,
+            });
+          }
+        }
+      }
+
+      if (readyFiles.length > 0) {
+        api.addFiles(readyFiles);
       }
 
       api.updateScene({ elements, captureUpdate: "IMMEDIATELY" });
+
+      // Hydrate any OSS-stored files via proxy and re-trigger scene render once ready
+      if (pendingResolve.length > 0) {
+        const hydrated = (
+          await Promise.all(
+            pendingResolve.map(async ({ fileId, url, meta }) => {
+              try {
+                const dataURL = await fetchAsDataURL(url);
+                const mimeFromData = dataURL.match(/^data:([^;]+);/)?.[1];
+                return {
+                  id: fileId,
+                  dataURL,
+                  storageUrl: url,
+                  ...(typeof meta.ossRef === "string"
+                    ? { ossRef: meta.ossRef }
+                    : {}),
+                  mimeType:
+                    (meta.mimeType as string | undefined) ??
+                    mimeFromData ??
+                    "image/png",
+                  created: (meta.created as number | undefined) ?? Date.now(),
+                };
+              } catch (err) {
+                console.warn(
+                  `[canvas-sync] Failed to hydrate file ${fileId}:`,
+                  err,
+                );
+                return null;
+              }
+            }),
+          )
+        ).filter((f): f is NonNullable<typeof f> => f !== null);
+
+        if (hydrated.length > 0) {
+          api.addFiles(hydrated);
+          api.updateScene({
+            elements: [...api.getSceneElements()],
+            captureUpdate: "NONE",
+          });
+        }
+      }
     } catch (err) {
       console.warn("Failed to sync canvas:", err);
     }
@@ -154,7 +248,11 @@ function CanvasPageContent() {
       .map((el: any) => {
         idx++;
         const file = files[el.fileId];
-        const dataURL = file?.dataURL ?? "";
+        const previewUrl =
+          file?.dataURL ||
+          file?.storageUrl ||
+          el.customData?.storageUrl ||
+          "";
         const title =
           el.customData?.title ||
           el.customData?.label ||
@@ -163,9 +261,9 @@ function CanvasPageContent() {
           kind: "canvas-image",
           id: el.id,
           name: title,
-          thumbnailUrl: dataURL,
+          thumbnailUrl: previewUrl,
           assetId: el.id,
-          url: dataURL,
+          url: el.customData?.storageUrl || file?.storageUrl || previewUrl,
           mimeType: file?.mimeType ?? "image/png",
         };
       });
