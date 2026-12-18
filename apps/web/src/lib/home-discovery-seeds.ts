@@ -8,6 +8,12 @@ export type HomeDiscoveryCase = {
   likeCount: number;
   prompt: string;
   sourceUrl?: string;
+  mediaType?: "image" | "video";
+  videoUrl?: string;
+  aspectRatio?: "4/5" | "16/9" | "3/4" | "1/1" | "9/16";
+  model?: string;
+  durationSeconds?: number;
+  tags?: string[];
 };
 
 export type HomeDiscoveryCategory = {
@@ -21,6 +27,11 @@ export type HomeDiscoverySelection = HomeDiscoveryCase & {
   categoryLabel: string;
 };
 
+type DiscoveryCaseExtras = Pick<
+  HomeDiscoveryCase,
+  "sourceUrl" | "mediaType" | "videoUrl" | "aspectRatio" | "model" | "durationSeconds" | "tags"
+>;
+
 function createCase(
   id: string,
   title: string,
@@ -30,8 +41,10 @@ function createCase(
   viewCount: number,
   likeCount: number,
   prompt: string,
-  sourceUrl?: string,
+  extras?: string | DiscoveryCaseExtras,
 ): HomeDiscoveryCase {
+  const extraObj: DiscoveryCaseExtras =
+    typeof extras === "string" ? { sourceUrl: extras } : (extras ?? {});
   return {
     id,
     title,
@@ -41,7 +54,15 @@ function createCase(
     viewCount,
     likeCount,
     prompt,
-    ...(sourceUrl ? { sourceUrl } : {}),
+    ...(extraObj.sourceUrl ? { sourceUrl: extraObj.sourceUrl } : {}),
+    ...(extraObj.mediaType ? { mediaType: extraObj.mediaType } : {}),
+    ...(extraObj.videoUrl ? { videoUrl: extraObj.videoUrl } : {}),
+    ...(extraObj.aspectRatio ? { aspectRatio: extraObj.aspectRatio } : {}),
+    ...(extraObj.model ? { model: extraObj.model } : {}),
+    ...(extraObj.durationSeconds != null
+      ? { durationSeconds: extraObj.durationSeconds }
+      : {}),
+    ...(extraObj.tags?.length ? { tags: extraObj.tags } : {}),
   };
 }
 
@@ -69,6 +90,12 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       549,
       7,
       "请基于 ART & Cultural Arts Center 这个灵感方向，为我做一套文化艺术中心品牌探索。输出品牌关键词、主视觉方向、海报延展和社交媒体视觉提案，整体气质要现代、文化感强、适合艺术活动传播。",
+      {
+        mediaType: "image",
+        aspectRatio: "4/5",
+        model: "google/nano-banana-2",
+        tags: ["品牌全案", "艺术展览", "视觉识别"],
+      },
     ),
   ]),
   createCategory("poster-and-ads", "海报与广告", [
@@ -81,6 +108,12 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       359919,
       286,
       "围绕 Vintage Car Poster 这个方向，帮我设计一组复古汽车主题海报。需要包含主海报、社交媒体方图版本和标题排版建议，整体风格偏复古、胶片感、适合活动宣传。",
+      {
+        mediaType: "image",
+        aspectRatio: "3/4",
+        model: "black-forest-labs/flux-kontext-pro",
+        tags: ["复古海报", "胶片质感", "排版设计"],
+      },
     ),
   ]),
   createCategory("illustration", "插画", [
@@ -93,6 +126,12 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       2054,
       116,
       "参考 Cat Tarot Cards 这个主题，帮我扩展一套猫咪塔罗风格插画系列。请给出角色设定、牌面视觉语言、配色建议和可延展的周边方向。",
+      {
+        mediaType: "image",
+        aspectRatio: "1/1",
+        model: "google/imagen-4",
+        tags: ["系列插画", "卡牌周边", "角色设定"],
+      },
     ),
   ]),
   createCategory("ui-design", "UI设计", [
@@ -105,6 +144,12 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       4338,
       192,
       "以 Fallout-themed cake shop website 为灵感，帮我设计一个末日废土风蛋糕店官网。输出首页信息架构、首屏视觉、商品卡片样式和核心配色建议。",
+      {
+        mediaType: "image",
+        aspectRatio: "16/9",
+        model: "google/nano-banana-2",
+        tags: ["网页界面", "概念官网", "复古未来"],
+      },
     ),
   ]),
   createCategory("character-design", "角色设计", [
@@ -117,6 +162,12 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       749,
       12,
       "请围绕 My Creepy Clown Avatar in Abandoned Circus Park 这个概念，帮我做一套诡异马戏团角色设计。包含角色设定、表情变化、服装元素和场景氛围建议。",
+      {
+        mediaType: "image",
+        aspectRatio: "3/4",
+        model: "black-forest-labs/flux-kontext-max",
+        tags: ["角色概念", "暗黑童话", "多表情设定"],
+      },
     ),
   ]),
   createCategory("storyboard-video", "影片与分镜", [
@@ -129,6 +180,13 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       3057,
       49,
       "基于 Mixtapes Emotions 这个方向，帮我做一组音乐情绪短片分镜。需要拆出镜头节奏、情绪转场、标题卡和视觉风格建议，适合做 15 到 30 秒的短视频。",
+      {
+        mediaType: "video",
+        aspectRatio: "16/9",
+        model: "google-official/veo-3.1-generate-preview",
+        durationSeconds: 8,
+        tags: ["分镜脚本", "音乐短片", "情绪转场"],
+      },
     ),
   ]),
   createCategory("product-design", "产品设计", [
@@ -141,6 +199,12 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       769,
       27,
       "围绕 Product Visualization - Robot Hand 这个概念，帮我设计一组未来感机械手产品视觉。请给出产品卖点表达、主视觉构图、材质方向和电商展示图思路。",
+      {
+        mediaType: "image",
+        aspectRatio: "1/1",
+        model: "openai/gpt-image-1.5",
+        tags: ["工业设计", "产品渲染", "科技材质"],
+      },
     ),
   ]),
   createCategory("architecture-design", "建筑设计", [
@@ -153,6 +217,12 @@ export const homeDiscoverySeedCategories: HomeDiscoveryCategory[] = [
       1453,
       24,
       "请以 Building a new website and learning how to AI 为起点，帮我设计一个面向建筑工作室的网站概念。输出网站结构、首页视觉、项目展示模块和整体建筑感风格建议。",
+      {
+        mediaType: "image",
+        aspectRatio: "4/5",
+        model: "recraft-ai/recraft-v3",
+        tags: ["建筑美学", "极简空间", "作品集官网"],
+      },
     ),
   ]),
 ];

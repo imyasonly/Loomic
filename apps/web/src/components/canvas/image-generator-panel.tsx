@@ -1,22 +1,38 @@
 "use client";
 
-import { ImageUp, Zap } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ImageUp,
+  Layers,
+  Palette,
+  Sparkles,
+  Wand2,
+  X,
+  Zap,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { ImageModelInfo } from "../../lib/server-api";
-import { fetchImageModels, generateImageDirect } from "../../lib/server-api";
-import { useGenerationErrorHandler } from "../../hooks/use-generation-error-handler";
-import { ModelTierBadge } from "../credits/model-tier-badge";
 import {
-  updateImageGeneratorElement,
+  CanvasAssetPickerPopover,
+  type PickedCanvasImage,
+} from "@/components/canvas/canvas-asset-picker-popover";
+import { ModelTierBadge } from "@/components/credits/model-tier-badge";
+import type { SubmitImageBatchInput } from "@/hooks/use-canvas-generation-jobs";
+import {
   resizeImageGeneratorElement,
+  updateImageGeneratorElement,
   type ImageGeneratorData,
-} from "../../lib/canvas-image-generator";
+} from "@/lib/canvas-image-generator";
 import {
-  createExcalidrawImageElement,
-  fetchAsDataURL,
-} from "../../lib/canvas-elements";
+  clampFloatingPanelPosition,
+  cycleReferenceRole,
+  enhanceImagePrompt,
+  IMAGE_STYLE_PRESETS,
+  REFERENCE_ROLE_LABELS,
+  type ReferenceRole,
+} from "@/lib/creation-presets";
+import { fetchImageModels, type ImageModelInfo } from "@/lib/server-api";
+import { cn } from "@/lib/utils";
 
 type ImageGeneratorPanelProps = {
   elementId: string;
@@ -25,7 +41,18 @@ type ImageGeneratorPanelProps = {
   excalidrawApi: any;
   accessToken: string;
   canvasScrollZoom: { scrollX: number; scrollY: number; zoom: number };
+  onSubmitBatch: (
+    input: SubmitImageBatchInput,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
+};
+
+type RefImageItem = {
+  id: string;
+  previewUrl: string;
+  sourceUrl: string;
+  role: ReferenceRole;
+  label?: string;
 };
 
 const ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
@@ -34,11 +61,12 @@ const QUALITIES = [
   { value: "hd", label: "2K" },
   { value: "ultra", label: "4K" },
 ] as const;
+const BATCH_COUNTS = [1, 2, 4] as const;
 
 function generateId(): string {
   return (
     Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
-  ).slice(0, 20);
+  ).slice(0, 16);
 }
 
 export function ImageGeneratorPanel({
@@ -48,29 +76,60 @@ export function ImageGeneratorPanel({
   excalidrawApi,
   accessToken,
   canvasScrollZoom,
+  onSubmitBatch,
   onClose,
 }: ImageGeneratorPanelProps) {
   const [prompt, setPrompt] = useState(data.prompt);
   const [model, setModel] = useState(data.model);
   const [aspectRatio, setAspectRatio] = useState(data.aspectRatio);
   const [quality, setQuality] = useState(data.quality);
-  const [loading, setLoading] = useState(data.status === "generating");
+  const [batchCount, setBatchCount] = useState<1 | 2 | 4>(
+    data.batchCount ?? 1,
+  );
+  const [stylePreset, setStylePreset] = useState<string | undefined>(
+    data.stylePreset,
+  );
+  const [showStyles, setShowStyles] = useState(false);
+  const [submitting, setSubmitting] = useState(data.status === "generating");
   const [error, setError] = useState<string | null>(data.errorMessage ?? null);
   const [models, setModels] = useState<ImageModelInfo[]>([]);
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [showRatioDropdown, setShowRatioDropdown] = useState(false);
   const [showQualityDropdown, setShowQualityDropdown] = useState(false);
-  const [refImages, setRefImages] = useState<Array<{ id: string; dataUrl: string; file: File }>>([]);
+  const [showCanvasPicker, setShowCanvasPicker] = useState(false);
+  const [refImages, setRefImages] = useState<RefImageItem[]>(() =>
+    (data.inputImages ?? []).map((url, idx) => ({
+      id: `init-ref-${idx}`,
+      previewUrl: url,
+      sourceUrl: url,
+      role: "subject",
+    })),
+  );
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const refInputRef = useRef<HTMLInputElement>(null);
-  const accessTokenRef = useRef(accessToken);
-  accessTokenRef.current = accessToken;
-  const { handleGenerationError } = useGenerationErrorHandler();
-  // AbortController for in-flight generation requests so we can cancel on unmount
-  const abortRef = useRef<AbortController | null>(null);
 
-  // Fetch available models with error logging
+  // Sync local state when user selects a different generator placeholder
+  useEffect(() => {
+    setPrompt(data.prompt);
+    setModel(data.model);
+    setAspectRatio(data.aspectRatio);
+    setQuality(data.quality);
+    setBatchCount(data.batchCount ?? 1);
+    setStylePreset(data.stylePreset);
+    setSubmitting(data.status === "generating");
+    setError(data.errorMessage ?? null);
+    setRefImages(
+      (data.inputImages ?? []).map((url, idx) => ({
+        id: `init-ref-${idx}`,
+        previewUrl: url,
+        sourceUrl: url,
+        role: "subject",
+      })),
+    );
+  }, [elementId]);
+
   useEffect(() => {
     let cancelled = false;
     fetchImageModels(accessToken)
@@ -80,44 +139,48 @@ export function ImageGeneratorPanel({
       .catch((err) => {
         console.warn("[image-gen] Failed to fetch models:", err);
       });
-    return () => { cancelled = true; };
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
 
-  // Close dropdowns when clicking outside the panel
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         setShowModelDropdown(false);
         setShowRatioDropdown(false);
         setShowQualityDropdown(false);
+        setShowCanvasPicker(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Cancel in-flight generation on unmount to prevent memory leaks
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
-
-  // Auto-resize textarea
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`;
+    ta.style.height = `${Math.min(ta.scrollHeight, 132)}px`;
   }, [prompt]);
 
-  // Calculate panel screen position from canvas coordinates
-  const { scrollX, scrollY, zoom } = canvasScrollZoom;
-  const screenX = (elementBounds.x + scrollX) * zoom;
-  const screenY =
-    (elementBounds.y + elementBounds.height + scrollY) * zoom + 8;
+  const { left: screenX, top: screenY } = useMemo(
+    () =>
+      clampFloatingPanelPosition({
+        elementBounds,
+        canvasScrollZoom,
+        panelWidth: 500,
+        panelHeight: showStyles ? 268 : 200,
+        placement: "below",
+      }),
+    [elementBounds, canvasScrollZoom, showStyles],
+  );
 
   const currentModel = models.find((m) => m.id === model);
+  const totalCreditCost =
+    typeof currentModel?.creditCost === "number"
+      ? currentModel.creditCost * batchCount
+      : undefined;
 
   const handleAspectRatioChange = useCallback(
     (ratio: string) => {
@@ -149,160 +212,247 @@ export function ImageGeneratorPanel({
     [excalidrawApi, elementId],
   );
 
+  const handlePickCanvasImage = useCallback(
+    (img: PickedCanvasImage) => {
+      setRefImages((prev) => {
+        if (prev.length >= 6) return prev;
+        const next: RefImageItem[] = [
+          ...prev,
+          {
+            id: generateId(),
+            previewUrl: img.previewUrl,
+            sourceUrl: img.sourceUrl,
+            role: "subject",
+            label: img.title,
+          },
+        ];
+        updateImageGeneratorElement(excalidrawApi, elementId, {
+          inputImages: next.map((r) => r.sourceUrl),
+        });
+        return next;
+      });
+    },
+    [excalidrawApi, elementId],
+  );
+
+  const handleEnhancePrompt = useCallback(() => {
+    if (!prompt.trim()) return;
+    setPrompt((prev) => enhanceImagePrompt(prev, stylePreset));
+  }, [prompt, stylePreset]);
+
   const handleGenerate = useCallback(async () => {
-    if (!prompt.trim() || loading) return;
+    if (!prompt.trim() || submitting) return;
 
-    // Cancel any previous in-flight request
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setLoading(true);
+    setSubmitting(true);
     setError(null);
-    updateImageGeneratorElement(excalidrawApi, elementId, {
-      status: "generating",
-      prompt: prompt.trim(),
+
+    // Build final prompt incorporating selected style preset & reference role hints
+    const segments = [prompt.trim()];
+    if (stylePreset) {
+      const preset = IMAGE_STYLE_PRESETS.find((s) => s.id === stylePreset);
+      if (preset && !segments[0]!.includes(preset.label)) {
+        segments.push(preset.snippet);
+      }
+    }
+    if (refImages.length > 0) {
+      const roleNotes = refImages
+        .map(
+          (img, idx) =>
+            `参考图${idx + 1}作为${REFERENCE_ROLE_LABELS[img.role]}参考`,
+        )
+        .join("、");
+      if (!segments[0]!.includes("参考图")) {
+        segments.push(roleNotes);
+      }
+    }
+
+    const finalPrompt = segments.join("，");
+    const inputImageUrls = refImages.map((r) => r.sourceUrl).filter(Boolean);
+
+    // Hand off to canvas-level non-blocking job runner
+    const res = await onSubmitBatch({
+      primaryElementId: elementId,
+      prompt: finalPrompt,
       model,
       aspectRatio,
       quality,
+      ...(inputImageUrls.length ? { inputImages: inputImageUrls } : {}),
+      ...(stylePreset ? { stylePreset } : {}),
+      batchCount,
     });
 
-    try {
-      const result = await generateImageDirect(
-        accessTokenRef.current,
-        prompt.trim(),
-        { model, aspectRatio, quality },
-      );
-
-      // Check if this generation was cancelled while awaiting
-      if (controller.signal.aborted) return;
-
-      // Download and insert as real image element at same position
-      const dataURL = await fetchAsDataURL(result.url);
-      if (controller.signal.aborted) return;
-
-      const fileId = generateId();
-      excalidrawApi.addFiles([
-        {
-          id: fileId,
-          dataURL,
-          mimeType: result.mimeType,
-          created: Date.now(),
-        },
-      ]);
-
-      const imageElement = createExcalidrawImageElement({
-        fileId,
-        x: elementBounds.x,
-        y: elementBounds.y,
-        width: elementBounds.width,
-        height: elementBounds.height,
-        title: prompt.trim().slice(0, 60),
-      });
-
-      // Replace: delete placeholder, add image
-      const elements = excalidrawApi
-        .getSceneElements()
-        .map((el: any) => {
-          if (el.id === elementId) return { ...el, isDeleted: true };
-          return el;
-        });
-      excalidrawApi.updateScene({
-        elements: [...elements, imageElement],
-        captureUpdate: "IMMEDIATELY",
-      });
-
+    if (res.ok) {
       onClose();
-    } catch (err) {
-      // Ignore aborted requests (user cancelled or component unmounted)
-      if (controller.signal.aborted) return;
-
-      console.error("[image-gen] Generation error:", err);
-      const handled = handleGenerationError(err);
-      if (!handled) {
-        setError("图片生成失败，请重试或更换模型。");
-      }
-      setLoading(false);
-      updateImageGeneratorElement(excalidrawApi, elementId, {
-        status: "error",
-        errorMessage: "生成失败",
-      });
+    } else {
+      if (res.error) setError(res.error);
+      setSubmitting(false);
     }
   }, [
     prompt,
-    loading,
+    submitting,
+    stylePreset,
+    refImages,
+    onSubmitBatch,
+    elementId,
     model,
     aspectRatio,
     quality,
-    excalidrawApi,
-    elementId,
-    elementBounds,
+    batchCount,
     onClose,
-    handleGenerationError,
   ]);
 
   return createPortal(
     <div
       ref={panelRef}
       style={{ left: screenX, top: screenY }}
-      className="fixed z-[100] w-[450px] rounded-xl border-[0.5px] border-border bg-card/95 p-2 shadow-card backdrop-blur-lg"
+      className="fixed z-[100] w-[min(94vw,500px)] rounded-2xl border border-border bg-card/95 p-3 shadow-float backdrop-blur-lg"
       onKeyDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
     >
+      {/* Reference images strip (with clickable Subject / Style / Composition role badge) */}
+      {refImages.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-border/60 pb-2">
+          {refImages.map((img) => (
+            <div key={img.id} className="group relative flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 p-1 pr-2">
+              <img
+                src={img.previewUrl}
+                alt={img.label ?? "参考图"}
+                className="h-9 w-9 rounded-lg object-cover"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRefImages((prev) =>
+                    prev.map((item) =>
+                      item.id === img.id
+                        ? { ...item, role: cycleReferenceRole(item.role) }
+                        : item,
+                    ),
+                  )
+                }
+                title="点击切换参考角色（主体 / 风格 / 构图）"
+                className="rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-foreground shadow-xs hover:bg-muted"
+              >
+                {REFERENCE_ROLE_LABELS[img.role]}
+              </button>
+              <button
+                type="button"
+                aria-label="移除参考图"
+                onClick={() =>
+                  setRefImages((prev) => {
+                    const next = prev.filter((r) => r.id !== img.id);
+                    updateImageGeneratorElement(excalidrawApi, elementId, {
+                      inputImages: next.map((r) => r.sourceUrl),
+                    });
+                    return next;
+                  })
+                }
+                className="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Prompt textarea */}
-      <textarea
-        ref={textareaRef}
-        value={prompt}
-        onChange={(e) => setPrompt(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            void handleGenerate();
-          }
-        }}
-        placeholder="今天我们要创作什么"
-        disabled={loading}
-        style={{ scrollbarWidth: "none" }}
-        className="min-h-[74px] max-h-[140px] w-full resize-none border-none bg-transparent p-1 text-[14px] leading-[18px] text-foreground placeholder:text-muted-foreground focus:outline-none [&::-webkit-scrollbar]:hidden"
-      />
+      <div className="relative">
+        <textarea
+          ref={textareaRef}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void handleGenerate();
+            }
+          }}
+          placeholder="描述你想生成的画面（支持中英文，回车生成，Shift+回车换行）"
+          disabled={submitting}
+          style={{ scrollbarWidth: "none" }}
+          className="min-h-[64px] max-h-[132px] w-full resize-none border-none bg-transparent pr-16 text-[14px] leading-[20px] text-foreground placeholder:text-muted-foreground focus:outline-none [&::-webkit-scrollbar]:hidden"
+        />
+
+        {/* Instant prompt enhancer button */}
+        <button
+          type="button"
+          disabled={!prompt.trim() || submitting}
+          onClick={handleEnhancePrompt}
+          title="一键润色扩写提示词"
+          className="absolute right-0 top-0 inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+        >
+          <Wand2 className="h-3 w-3" aria-hidden="true" />
+          润色
+        </button>
+      </div>
+
+      {/* Collapsible Style Presets Drawer (Fooocus-inspired) */}
+      {showStyles && (
+        <div className="mb-2 mt-1 flex flex-wrap gap-1.5 rounded-xl border border-border/70 bg-muted/30 p-2">
+          {IMAGE_STYLE_PRESETS.map((preset) => {
+            const active = stylePreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  const next = active ? undefined : preset.id;
+                  setStylePreset(next);
+                  updateImageGeneratorElement(excalidrawApi, elementId, {
+                    stylePreset: next,
+                  });
+                }}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  active
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {error && (
-        <div className="mb-2 rounded-lg bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+        <div className="mb-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
           {error}
         </div>
       )}
 
       {/* Bottom toolbar */}
-      <div className="mt-1 flex items-center justify-between">
-        {/* Left: model + ref image */}
-        <div className="flex items-center">
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2">
+        {/* Left controls: Model + Upload Ref + Pick from Canvas + Style Presets */}
+        <div className="flex items-center gap-0.5">
           {/* Model selector */}
           <div className="relative">
             <button
               type="button"
-              onClick={() => setShowModelDropdown((v) => !v)}
-              className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted"
+              onClick={() => {
+                setShowModelDropdown((v) => !v);
+                setShowCanvasPicker(false);
+                setShowQualityDropdown(false);
+                setShowRatioDropdown(false);
+              }}
+              className="flex h-8 max-w-[140px] items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted"
             >
               {currentModel?.iconUrl && (
                 <img
                   src={currentModel.iconUrl}
                   alt=""
-                  className="h-3.5 w-3.5 rounded-full"
+                  className="h-3.5 w-3.5 shrink-0 rounded-full"
                 />
               )}
-              <span className="text-foreground">
+              <span className="truncate font-medium text-foreground">
                 {currentModel?.displayName ?? model.split("/").pop()}
               </span>
-              <svg
-                className="h-3 w-3 text-muted-foreground"
-                viewBox="0 0 12 24"
-                fill="currentColor"
-              >
-                <path d="M8.546 10.33a.4.4 0 0 1 .566 0l.424.424a.4.4 0 0 1 0 .566l-3.041 3.041a.7.7 0 0 1-.99 0l-3.04-3.04a.4.4 0 0 1 0-.567l.423-.424a.4.4 0 0 1 .567 0L6 12.876z" />
-              </svg>
             </button>
             {showModelDropdown && (
-              <div className="absolute bottom-full left-0 z-50 mb-1 max-h-[280px] w-[260px] overflow-y-auto rounded-xl border-[0.5px] border-border bg-card py-1 shadow-card">
+              <div className="absolute bottom-full left-0 z-50 mb-2 max-h-[260px] w-[264px] overflow-y-auto rounded-xl border border-border bg-card py-1 shadow-float">
                 {models.map((m) => (
                   <button
                     key={m.id}
@@ -310,17 +460,22 @@ export function ImageGeneratorPanel({
                     aria-disabled={m.accessible === false}
                     onClick={() => {
                       if (m.accessible === false) {
-                        setError(`「${m.displayName}」需要 ${(m.minTier ?? "PRO").toUpperCase()} 及以上会员才能使用，请前往定价页升级。`);
+                        setError(
+                          `「${m.displayName}」需要 ${(m.minTier ?? "PRO").toUpperCase()} 及以上会员才能使用，请前往定价页升级。`,
+                        );
                         setShowModelDropdown(false);
                         return;
                       }
                       handleModelChange(m.id);
                     }}
-                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors ${
+                    className={cn(
+                      "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors",
                       m.accessible === false
                         ? "cursor-not-allowed opacity-55 hover:bg-muted/50"
-                        : `hover:bg-muted ${m.id === model ? "bg-muted" : ""}`
-                    }`}
+                        : m.id === model
+                          ? "bg-muted"
+                          : "hover:bg-muted",
+                    )}
                   >
                     {m.iconUrl && (
                       <img
@@ -338,22 +493,9 @@ export function ImageGeneratorPanel({
                     </span>
                     {typeof m.creditCost === "number" && (
                       <span className="inline-flex items-center gap-0.5 text-[10px] tabular-nums text-muted-foreground">
-                        <Zap className="h-2.5 w-2.5" />
+                        <Zap className="h-2.5 w-2.5" aria-hidden="true" />
                         {m.creditCost}
                       </span>
-                    )}
-                    {m.id === model && (
-                      <svg
-                        className="h-3 w-3 text-foreground"
-                        viewBox="0 0 14 14"
-                        fill="currentColor"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          d="M12.08 3.087a.583.583 0 0 1 0 .825L5.661 10.33a.583.583 0 0 1-.824 0L1.92 7.412a.583.583 0 0 1 .825-.825L5.25 9.092l6.004-6.005a.583.583 0 0 1 .825 0"
-                          clipRule="evenodd"
-                        />
-                      </svg>
                     )}
                   </button>
                 ))}
@@ -361,7 +503,7 @@ export function ImageGeneratorPanel({
             )}
           </div>
 
-          {/* Reference image upload */}
+          {/* Local Reference Image Upload */}
           <input
             ref={refInputRef}
             type="file"
@@ -374,10 +516,24 @@ export function ImageGeneratorPanel({
               Array.from(files).forEach((file) => {
                 const reader = new FileReader();
                 reader.onload = () => {
-                  setRefImages((prev) => [
-                    ...prev,
-                    { id: generateId(), dataUrl: reader.result as string, file },
-                  ]);
+                  const dataUrl = reader.result as string;
+                  setRefImages((prev) => {
+                    if (prev.length >= 6) return prev;
+                    const next: RefImageItem[] = [
+                      ...prev,
+                      {
+                        id: generateId(),
+                        previewUrl: dataUrl,
+                        sourceUrl: dataUrl,
+                        role: "subject",
+                        label: file.name,
+                      },
+                    ];
+                    updateImageGeneratorElement(excalidrawApi, elementId, {
+                      inputImages: next.map((r) => r.sourceUrl),
+                    });
+                    return next;
+                  });
                 };
                 reader.readAsDataURL(file);
               });
@@ -387,64 +543,122 @@ export function ImageGeneratorPanel({
           <button
             type="button"
             onClick={() => refInputRef.current?.click()}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-muted ${
-              refImages.length > 0 ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-            }`}
-            title="添加参考图"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="上传本地参考图"
+            aria-label="上传本地参考图"
           >
-            <ImageUp className="h-3.5 w-3.5" />
+            <ImageUp className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          {/* Ref image thumbnails */}
-          {refImages.length > 0 && (
-            <div className="flex items-center gap-1 ml-1">
-              {refImages.map((img) => (
-                <div key={img.id} className="relative group">
-                  <img
-                    src={img.dataUrl}
-                    alt="ref"
-                    className="h-7 w-7 rounded object-cover border border-border"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setRefImages((prev) => prev.filter((r) => r.id !== img.id))}
-                    className="absolute -top-1 -right-1 hidden group-hover:flex h-3.5 w-3.5 items-center justify-center rounded-full bg-primary text-primary-foreground text-[8px]"
-                  >
-                    x
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+
+          {/* Pick Reference Image from Canvas */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setShowCanvasPicker((v) => !v);
+                setShowModelDropdown(false);
+              }}
+              aria-pressed={showCanvasPicker}
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
+                showCanvasPicker
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+              title="从当前画布选取参考图"
+              aria-label="从当前画布选取参考图"
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            {showCanvasPicker && (
+              <CanvasAssetPickerPopover
+                excalidrawApi={excalidrawApi}
+                title="选取画布图片作为参考图"
+                onPick={handlePickCanvasImage}
+                onClose={() => setShowCanvasPicker(false)}
+              />
+            )}
+          </div>
+
+          {/* Style Presets toggle */}
+          <button
+            type="button"
+            onClick={() => setShowStyles((v) => !v)}
+            aria-pressed={showStyles || Boolean(stylePreset)}
+            className={cn(
+              "inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors",
+              showStyles || stylePreset
+                ? "bg-muted font-medium text-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+            title="风格预设"
+          >
+            <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {stylePreset
+                ? IMAGE_STYLE_PRESETS.find((s) => s.id === stylePreset)?.label
+                : "风格"}
+            </span>
+          </button>
         </div>
 
-        {/* Right: quality + ratio + generate */}
+        {/* Right controls: Batch count + Quality + Ratio + Generate */}
         <div className="flex items-center gap-1">
+          {/* Batch count segmented pills (1 / 2 / 4) */}
+          <div
+            role="group"
+            aria-label="生成数量"
+            className="inline-flex h-8 items-center rounded-lg border border-border bg-muted/40 p-0.5"
+          >
+            {BATCH_COUNTS.map((cnt) => (
+              <button
+                key={cnt}
+                type="button"
+                aria-pressed={batchCount === cnt}
+                onClick={() => {
+                  setBatchCount(cnt);
+                  updateImageGeneratorElement(excalidrawApi, elementId, {
+                    batchCount: cnt,
+                  });
+                }}
+                title={`同时生成 ${cnt} 张`}
+                className={cn(
+                  "rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums transition-colors",
+                  batchCount === cnt
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {cnt}张
+              </button>
+            ))}
+          </div>
+
           {/* Quality (1K/2K/4K) */}
           <div className="relative">
             <button
               type="button"
-              onClick={() => setShowQualityDropdown((v) => !v)}
-              className="flex h-8 items-center gap-0.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted"
+              onClick={() => {
+                setShowQualityDropdown((v) => !v);
+                setShowRatioDropdown(false);
+              }}
+              className="flex h-8 items-center rounded-lg px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
-              <span className="text-foreground">
-                {QUALITIES.find((q) => q.value === quality)?.label ?? "2K"}
-              </span>
-              <svg
-                className="h-3 w-3 text-muted-foreground"
-                viewBox="0 0 12 24"
-                fill="currentColor"
-              >
-                <path d="M8.546 10.33a.4.4 0 0 1 .566 0l.424.424a.4.4 0 0 1 0 .566l-3.041 3.041a.7.7 0 0 1-.99 0l-3.04-3.04a.4.4 0 0 1 0-.567l.423-.424a.4.4 0 0 1 .567 0L6 12.876z" />
-              </svg>
+              {QUALITIES.find((q) => q.value === quality)?.label ?? "2K"}
             </button>
             {showQualityDropdown && (
-              <div className="absolute bottom-full right-0 z-50 mb-1 rounded-lg border-[0.5px] border-border bg-card py-1 shadow-card">
+              <div className="absolute bottom-full right-0 z-50 mb-2 rounded-xl border border-border bg-card py-1 shadow-float">
                 {QUALITIES.map((q) => (
                   <button
                     key={q.value}
                     type="button"
                     onClick={() => handleQualityChange(q.value)}
-                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-xs transition-colors hover:bg-muted ${q.value === quality ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+                    className={cn(
+                      "flex w-full items-center px-3 py-1.5 text-xs transition-colors hover:bg-muted",
+                      q.value === quality
+                        ? "bg-muted font-medium text-foreground"
+                        : "text-muted-foreground",
+                    )}
                   >
                     {q.label}
                   </button>
@@ -457,26 +671,27 @@ export function ImageGeneratorPanel({
           <div className="relative">
             <button
               type="button"
-              onClick={() => setShowRatioDropdown((v) => !v)}
-              className="flex h-8 items-center gap-0.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted"
+              onClick={() => {
+                setShowRatioDropdown((v) => !v);
+                setShowQualityDropdown(false);
+              }}
+              className="flex h-8 items-center rounded-lg px-2 text-xs font-medium tabular-nums text-foreground transition-colors hover:bg-muted"
             >
-              <span className="text-foreground">{aspectRatio}</span>
-              <svg
-                className="h-3 w-3 text-muted-foreground"
-                viewBox="0 0 12 24"
-                fill="currentColor"
-              >
-                <path d="M8.546 10.33a.4.4 0 0 1 .566 0l.424.424a.4.4 0 0 1 0 .566l-3.041 3.041a.7.7 0 0 1-.99 0l-3.04-3.04a.4.4 0 0 1 0-.567l.423-.424a.4.4 0 0 1 .567 0L6 12.876z" />
-              </svg>
+              {aspectRatio}
             </button>
             {showRatioDropdown && (
-              <div className="absolute bottom-full right-0 z-50 mb-1 rounded-lg border-[0.5px] border-border bg-card py-1 shadow-card">
+              <div className="absolute bottom-full right-0 z-50 mb-2 rounded-xl border border-border bg-card py-1 shadow-float">
                 {ASPECT_RATIOS.map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => handleAspectRatioChange(r)}
-                    className={`flex w-full items-center px-3 py-1.5 text-xs transition-colors hover:bg-muted ${r === aspectRatio ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+                    className={cn(
+                      "flex w-full items-center px-3 py-1.5 text-xs tabular-nums transition-colors hover:bg-muted",
+                      r === aspectRatio
+                        ? "bg-muted font-medium text-foreground"
+                        : "text-muted-foreground",
+                    )}
                   >
                     {r}
                   </button>
@@ -485,23 +700,24 @@ export function ImageGeneratorPanel({
             )}
           </div>
 
-          {/* Generate button */}
+          {/* Generate CTA */}
           <button
             type="button"
             onClick={() => void handleGenerate()}
-            disabled={!prompt.trim() || loading}
-            className="flex h-8 min-w-12 items-center justify-center gap-1 rounded-full bg-primary p-2 text-primary-foreground transition-colors hover:bg-primary/80 hover:accent-glow disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+            disabled={!prompt.trim() || submitting}
+            className="flex h-8 items-center justify-center gap-1 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
           >
-            {loading ? (
-              <div className="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-white/30 border-t-white" />
+            {submitting ? (
+              <div className="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-primary-foreground/30 border-t-primary-foreground" />
             ) : (
-              <svg
-                className="h-3.5 w-[9.3px] shrink-0"
-                viewBox="0 0 8 10"
-                fill="currentColor"
-              >
-                <path d="M6.9 4.36H5.385V.76c0-.84-.447-1.01-.991-.38L4 .835.677 4.685c-.457.525-.265.955.422.955h1.517v3.6c0 .84.446 1.01.991.38L4 9.165l3.323-3.85c.456-.525.265-.955-.422-.955" />
-              </svg>
+              <>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {typeof totalCreditCost === "number" ? (
+                  <span className="tabular-nums">{totalCreditCost}</span>
+                ) : (
+                  <span>生成</span>
+                )}
+              </>
             )}
           </button>
         </div>

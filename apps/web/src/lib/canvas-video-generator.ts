@@ -16,8 +16,13 @@ export type VideoGeneratorData = {
   aspectRatio: string;
   duration: number;
   resolution: string;
-  inputImages?: string[];
-  errorMessage?: string;
+  inputImages?: string[] | undefined;
+  firstFrameUrl?: string | undefined;
+  lastFrameUrl?: string | undefined;
+  enableAudio?: boolean | undefined;
+  cameraMotion?: string | undefined;
+  jobId?: string | undefined;
+  errorMessage?: string | undefined;
 };
 
 function generateId(): string {
@@ -57,28 +62,45 @@ export function createVideoGeneratorElement(
     model?: string;
     duration?: number;
     resolution?: string;
+    prompt?: string;
+    firstFrameUrl?: string;
+    lastFrameUrl?: string;
+    enableAudio?: boolean;
+    cameraMotion?: string;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
   },
 ): string {
   const aspectRatio = options?.aspectRatio ?? "16:9";
-  const { width, height } = getDisplayDimensions(aspectRatio);
+  const displayDims = getDisplayDimensions(aspectRatio);
+  const width = options?.width ?? displayDims.width;
+  const height = options?.height ?? displayDims.height;
   const center = getViewportCenter(api.getAppState());
+  const x = options?.x ?? center.x - width / 2;
+  const y = options?.y ?? center.y - height / 2;
 
   const customData: VideoGeneratorData = {
     type: "video-generator",
     status: "idle",
-    prompt: "",
+    prompt: options?.prompt ?? "",
     model: options?.model ?? "google-official/veo-3.1-generate-preview",
     aspectRatio,
     duration: options?.duration ?? 5,
     resolution: options?.resolution ?? "720p",
+    enableAudio: options?.enableAudio ?? true,
+    ...(options?.firstFrameUrl ? { firstFrameUrl: options.firstFrameUrl } : {}),
+    ...(options?.lastFrameUrl ? { lastFrameUrl: options.lastFrameUrl } : {}),
+    ...(options?.cameraMotion ? { cameraMotion: options.cameraMotion } : {}),
   };
 
   const id = generateId();
   const element: Record<string, unknown> = {
     type: "rectangle",
     id,
-    x: center.x - width / 2,
-    y: center.y - height / 2,
+    x,
+    y,
     width,
     height,
     angle: 0,

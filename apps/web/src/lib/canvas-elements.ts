@@ -57,6 +57,20 @@ export function getViewportCenter(appState: {
   };
 }
 
+export type ElementGenerationMeta = {
+  prompt?: string;
+  model?: string;
+  aspectRatio?: string;
+  quality?: string;
+  resolution?: string;
+  durationSeconds?: number;
+  enableAudio?: boolean;
+  stylePreset?: string;
+  cameraMotion?: string;
+  inputImages?: string[];
+  generatedAt?: number;
+};
+
 /**
  * Create an Excalidraw image element with all required fields.
  */
@@ -69,6 +83,7 @@ export function createExcalidrawImageElement(opts: {
   title?: string;
   source?: "generated" | "uploaded";
   storageUrl?: string;
+  generationMeta?: ElementGenerationMeta;
 }): Record<string, unknown> {
   const element: Record<string, unknown> = {
     type: "image",
@@ -102,11 +117,12 @@ export function createExcalidrawImageElement(opts: {
     scale: [1, 1],
     crop: null,
   };
-  if (opts.title || opts.source || opts.storageUrl) {
+  if (opts.title || opts.source || opts.storageUrl || opts.generationMeta) {
     element.customData = {
       ...(opts.title ? { title: opts.title } : {}),
       ...(opts.source ? { source: opts.source } : {}),
       ...(opts.storageUrl ? { storageUrl: opts.storageUrl } : {}),
+      ...(opts.generationMeta ?? {}),
     };
   }
   return element;

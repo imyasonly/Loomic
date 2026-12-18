@@ -1,7 +1,12 @@
 // @credits-system — Job creation routes with credit balance checks and tier enforcement
 import type { FastifyInstance, FastifyReply } from "fastify";
 
-import type { BackgroundJobStatus, BackgroundJobType, ImageQualityLevel } from "@loomic/shared";
+import type {
+  BackgroundJobStatus,
+  BackgroundJobType,
+  ImageQualityLevel,
+  VideoResolution,
+} from "@loomic/shared";
 import {
   applicationErrorResponseSchema,
   createImageJobRequestSchema,
@@ -82,6 +87,9 @@ export async function registerJobRoutes(
           ...(payload.aspect_ratio !== undefined
             ? { aspect_ratio: payload.aspect_ratio }
             : {}),
+          ...(payload.input_images?.length
+            ? { input_images: payload.input_images }
+            : {}),
           quality,
         },
       });
@@ -131,11 +139,22 @@ export async function registerJobRoutes(
       if (options.creditService && options.tierGuard) {
         const sub = await options.creditService.getSubscription(viewer.workspace.id);
         options.tierGuard.checkModelAccess(sub.plan, model);
+        if (payload.resolution) {
+          options.tierGuard.checkVideoResolution(
+            sub.plan,
+            payload.resolution as VideoResolution,
+          );
+        }
         await options.tierGuard.checkConcurrency(viewer.workspace.id, sub.plan);
         creditsCost = options.tierGuard.calculateCreditCost(
           model,
           "video_generation",
-          payload.duration != null ? { duration: payload.duration } : {},
+          {
+            ...(payload.duration != null ? { duration: payload.duration } : {}),
+            ...(payload.resolution
+              ? { resolution: payload.resolution as VideoResolution }
+              : {}),
+          },
         );
       }
 

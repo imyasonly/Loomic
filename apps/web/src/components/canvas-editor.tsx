@@ -578,6 +578,8 @@ export function CanvasEditor({
             accessToken={accessToken}
             excalidrawApi={excalidrawApi}
             leftPanelOpen={leftPanelOpen ?? false}
+            projectId={projectId}
+            canvasId={canvasId}
           />
         )}
       </div>

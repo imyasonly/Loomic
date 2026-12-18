@@ -73,6 +73,7 @@ import { createAdminGuard } from "./features/admin/admin-auth.js";
 import { createDynamicModelsService } from "./features/admin/dynamic-models-service.js";
 import { createRedisQueueClient } from "./infra/redis-queue.js";
 import { registerAdminRoutes } from "./http/admin/index.js";
+import { registerAssetsGalleryRoutes } from "./http/assets-gallery.js";
 import { registerAuthRoutes } from "./http/auth.js";
 import { registerBrandTemplateAndPromoRoutes } from "./http/brand-templates.js";
 import { registerHomeLibraryAndStorageRoutes } from "./http/home-library.js";
@@ -358,6 +359,13 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   });
   void registerUploadRoutes(app, {
     auth,
+    uploadService,
+    viewerService,
+  });
+  void registerAssetsGalleryRoutes(app, {
+    auth,
+    createUserClient,
+    getAdminClient,
     uploadService,
     viewerService,
   });

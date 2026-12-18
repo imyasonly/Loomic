@@ -26,6 +26,10 @@ const generateImageRequestSchema = z.object({
   model: z.string().optional(),
   aspectRatio: z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"]).optional(),
   quality: z.enum(["standard", "hd", "ultra"]).optional(),
+  inputImages: z.array(z.string()).max(14).optional(),
+  projectId: z.string().uuid().optional(),
+  canvasId: z.string().uuid().optional(),
+  async: z.boolean().optional(),
 });
 
 const generateVideoRequestSchema = z.object({
@@ -35,6 +39,10 @@ const generateVideoRequestSchema = z.object({
   resolution: z.enum(["720p", "1080p", "4k"]).optional(),
   aspectRatio: z.enum(["16:9", "9:16"]).optional(),
   inputImages: z.array(z.string()).max(3).optional(),
+  enableAudio: z.boolean().optional(),
+  projectId: z.string().uuid().optional(),
+  canvasId: z.string().uuid().optional(),
+  async: z.boolean().optional(),
 });
 
 export async function registerGenerateRoutes(
@@ -80,24 +88,76 @@ export async function registerGenerateRoutes(
     try {
       // ── Tier guard + credit checks ──
       const viewer = await options.viewerService.ensureViewer(user);
+      const quality: ImageQualityLevel = payload.quality ?? "hd";
       let creditsCost = 0;
 
       if (options.creditService && options.tierGuard) {
         const sub = await options.creditService.getSubscription(viewer.workspace.id);
-        const quality: ImageQualityLevel = payload.quality ?? "hd";
         options.tierGuard.checkModelAccess(sub.plan, model);
         // Throws TierGuardError (resolution_not_allowed) if plan doesn't allow this quality
         options.tierGuard.checkResolution(sub.plan, quality);
         await options.tierGuard.checkConcurrency(viewer.workspace.id, sub.plan);
         creditsCost = options.tierGuard.calculateCreditCost(model, "image_generation", { quality });
+      }
 
-        // Deduct credits before generation
-        if (creditsCost > 0) {
-          await options.creditService.deductCredits(
-            viewer.workspace.id, user.id, creditsCost, undefined,
-            `Direct image generation: ${model}`,
-          );
+      // Filter valid reference image URLs / data URIs
+      const validInputImages = payload.inputImages?.filter(
+        (img) =>
+          img.startsWith("http://") ||
+          img.startsWith("https://") ||
+          img.startsWith("data:"),
+      );
+
+      // Async queue path: enqueue PGMQ job and return jobId immediately so UI
+      // never aborts on focus change / deselect.
+      if (payload.async && options.jobService) {
+        const job = await options.jobService.createJob(user, {
+          workspaceId: viewer.workspace.id,
+          ...(payload.projectId ? { projectId: payload.projectId } : {}),
+          ...(payload.canvasId ? { canvasId: payload.canvasId } : {}),
+          jobType: "image_generation",
+          payload: {
+            prompt: payload.prompt,
+            model,
+            aspect_ratio: payload.aspectRatio ?? "1:1",
+            quality,
+            ...(validInputImages?.length ? { input_images: validInputImages } : {}),
+          },
+        });
+
+        if (options.creditService && creditsCost > 0) {
+          try {
+            const txId = await options.creditService.deductCredits(
+              viewer.workspace.id,
+              user.id,
+              creditsCost,
+              job.id,
+              `Direct image generation: ${model}`,
+            );
+            await options.jobService.setCreditsInfo(job.id, creditsCost, txId);
+          } catch (deductError) {
+            await options.jobService.cancelJob(user, job.id).catch(() => {});
+            throw deductError;
+          }
         }
+
+        return reply.code(202).send({
+          async: true,
+          jobId: job.id,
+          status: job.status,
+          prompt: payload.prompt,
+        });
+      }
+
+      // Deduct credits before synchronous generation
+      if (options.creditService && creditsCost > 0) {
+        await options.creditService.deductCredits(
+          viewer.workspace.id,
+          user.id,
+          creditsCost,
+          undefined,
+          `Direct image generation: ${model}`,
+        );
       }
 
       const providerName = resolveImageProviderName(model);
@@ -106,6 +166,7 @@ export async function registerGenerateRoutes(
         model,
         aspectRatio: payload.aspectRatio ?? "1:1",
         ...(payload.quality ? { quality: payload.quality } : {}),
+        ...(validInputImages?.length ? { inputImages: validInputImages } : {}),
       });
 
       // Download and persist to Supabase Storage
@@ -115,6 +176,7 @@ export async function registerGenerateRoutes(
         payload.prompt,
         user,
         options,
+        payload.projectId,
       );
 
       return reply.code(200).send({
@@ -239,6 +301,8 @@ export async function registerGenerateRoutes(
       // ── Create job ──
       const job = await options.jobService.createJob(user, {
         workspaceId,
+        ...(payload.projectId ? { projectId: payload.projectId } : {}),
+        ...(payload.canvasId ? { canvasId: payload.canvasId } : {}),
         jobType: "video_generation",
         payload: {
           prompt: payload.prompt,
@@ -250,6 +314,9 @@ export async function registerGenerateRoutes(
             : {}),
           ...(payload.inputImages?.length
             ? { input_images: payload.inputImages }
+            : {}),
+          ...(payload.enableAudio != null
+            ? { enable_audio: payload.enableAudio }
             : {}),
         },
       });
@@ -269,6 +336,17 @@ export async function registerGenerateRoutes(
           await options.jobService.cancelJob(user, job.id).catch(() => {});
           throw deductError;
         }
+      }
+
+      // Async mode: return jobId immediately so the canvas job runner tracks it
+      // without holding an HTTP connection open for up to 5 minutes.
+      if (payload.async) {
+        return reply.code(202).send({
+          async: true,
+          jobId: job.id,
+          status: job.status,
+          prompt: payload.prompt,
+        });
       }
 
       // ── Poll until terminal state ──
@@ -407,6 +485,7 @@ async function downloadAndUpload(
   prompt: string,
   user: AuthenticatedUser,
   deps: { uploadService: UploadService; viewerService: ViewerService },
+  projectId?: string,
 ): Promise<{ signedUrl: string; assetId: string }> {
   const response = await fetch(sourceUrl);
   if (!response.ok) {
@@ -426,6 +505,7 @@ async function downloadAndUpload(
     fileBuffer: buffer,
     mimeType,
     workspaceId: viewer.workspace.id,
+    ...(projectId ? { projectId } : {}),
   });
 
   return { signedUrl: result.url, assetId: result.asset.id };

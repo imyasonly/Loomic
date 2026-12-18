@@ -493,11 +493,26 @@ export async function fetchVideoModels(accessToken?: string): Promise<{
   return (await response.json()) as { models: VideoModelInfo[] };
 }
 
+export type AsyncJobAcceptedResponse = {
+  async: true;
+  jobId: string;
+  status: string;
+  prompt: string;
+};
+
 export async function generateImageDirect(
   accessToken: string,
   prompt: string,
-  options?: { model?: string; aspectRatio?: string; quality?: string },
-): Promise<GenerateImageResponse> {
+  options?: {
+    model?: string;
+    aspectRatio?: string;
+    quality?: string;
+    inputImages?: string[];
+    projectId?: string;
+    canvasId?: string;
+    async?: boolean;
+  },
+): Promise<GenerateImageResponse | AsyncJobAcceptedResponse> {
   const response = await fetch(
     `${getServerBaseUrl()}/api/agent/generate-image`,
     {
@@ -508,11 +523,19 @@ export async function generateImageDirect(
         ...(options?.model ? { model: options.model } : {}),
         ...(options?.aspectRatio ? { aspectRatio: options.aspectRatio } : {}),
         ...(options?.quality ? { quality: options.quality } : {}),
+        ...(options?.inputImages?.length
+          ? { inputImages: options.inputImages }
+          : {}),
+        ...(options?.projectId ? { projectId: options.projectId } : {}),
+        ...(options?.canvasId ? { canvasId: options.canvasId } : {}),
+        ...(options?.async ? { async: true } : {}),
       }),
     },
   );
   if (!response.ok) return handleErrorResponse(response);
-  return (await response.json()) as GenerateImageResponse;
+  return (await response.json()) as
+    | GenerateImageResponse
+    | AsyncJobAcceptedResponse;
 }
 
 export type GenerateVideoResponse = {
@@ -534,8 +557,12 @@ export async function generateVideoDirect(
     resolution?: string;
     aspectRatio?: string;
     inputImages?: string[];
+    enableAudio?: boolean;
+    projectId?: string;
+    canvasId?: string;
+    async?: boolean;
   },
-): Promise<GenerateVideoResponse> {
+): Promise<GenerateVideoResponse | AsyncJobAcceptedResponse> {
   const response = await fetch(
     `${getServerBaseUrl()}/api/agent/generate-video`,
     {
@@ -550,11 +577,19 @@ export async function generateVideoDirect(
         ...(options?.inputImages?.length
           ? { inputImages: options.inputImages }
           : {}),
+        ...(options?.enableAudio != null
+          ? { enableAudio: options.enableAudio }
+          : {}),
+        ...(options?.projectId ? { projectId: options.projectId } : {}),
+        ...(options?.canvasId ? { canvasId: options.canvasId } : {}),
+        ...(options?.async ? { async: true } : {}),
       }),
     },
   );
   if (!response.ok) return handleErrorResponse(response);
-  return (await response.json()) as GenerateVideoResponse;
+  return (await response.json()) as
+    | GenerateVideoResponse
+    | AsyncJobAcceptedResponse;
 }
 
 // --- Jobs API ---
@@ -568,6 +603,102 @@ export async function fetchJob(
   });
   if (!response.ok) return handleErrorResponse(response);
   return (await response.json()) as JobResponse;
+}
+
+export async function cancelJob(
+  accessToken: string,
+  jobId: string,
+): Promise<JobResponse> {
+  const response = await fetch(
+    `${getServerBaseUrl()}/api/jobs/${jobId}/cancel`,
+    {
+      method: "POST",
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as JobResponse;
+}
+
+// --- Personal Assets Gallery API ---
+
+export type GalleryAssetItem = {
+  id: string;
+  assetId: string | null;
+  jobId: string | null;
+  mediaType: "image" | "video";
+  url: string;
+  mimeType: string;
+  title: string;
+  prompt: string;
+  model: string | null;
+  aspectRatio: string | null;
+  quality: string | null;
+  resolution: string | null;
+  durationSeconds: number | null;
+  width: number | null;
+  height: number | null;
+  inputImages: string[];
+  projectId: string | null;
+  projectName: string | null;
+  canvasId: string | null;
+  createdAt: string;
+};
+
+export type GalleryAssetsResponse = {
+  items: GalleryAssetItem[];
+  counts: {
+    total: number;
+    images: number;
+    videos: number;
+  };
+  facets: {
+    projects: Array<{ id: string; name: string }>;
+    models: string[];
+  };
+};
+
+export async function fetchGalleryAssets(
+  accessToken: string,
+  params?: {
+    type?: "all" | "image" | "video";
+    projectId?: string;
+    model?: string;
+    search?: string;
+    limit?: number;
+  },
+): Promise<GalleryAssetsResponse> {
+  const qs = new URLSearchParams();
+  if (params?.type && params.type !== "all") qs.set("type", params.type);
+  if (params?.projectId) qs.set("projectId", params.projectId);
+  if (params?.model) qs.set("model", params.model);
+  if (params?.search) qs.set("search", params.search);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
+  const response = await fetch(
+    `${getServerBaseUrl()}/api/assets/gallery${suffix}`,
+    {
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as GalleryAssetsResponse;
+}
+
+export async function deleteGalleryAsset(
+  accessToken: string,
+  assetId: string,
+): Promise<{ ok: true }> {
+  const response = await fetch(
+    `${getServerBaseUrl()}/api/assets/gallery/${assetId}`,
+    {
+      method: "DELETE",
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as { ok: true };
 }
 
 // --- Skills API ---

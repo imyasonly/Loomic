@@ -87,6 +87,7 @@ export default function HomePage() {
     useState<HomeExampleSelection | null>(null);
 
   const promptRef = useRef<HomePromptHandle>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Ref pattern: avoid token changes cascading through dep arrays
   const accessTokenRef = useRef(session?.access_token);
@@ -211,6 +212,15 @@ export default function HomePage() {
     [createNewProject],
   );
 
+  const handleDiscoveryFillPrompt = useCallback(
+    (selection: HomeDiscoverySelection) => {
+      setSelectedExample(null);
+      promptRef.current?.fill(selection.prompt);
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [],
+  );
+
   // -----------------------------------------------------------------------
   // Render
   // -----------------------------------------------------------------------
@@ -219,7 +229,10 @@ export default function HomePage() {
   }
 
   return (
-    <div className="flex h-full flex-col items-center overflow-auto px-4 py-8 sm:px-6 md:py-12 lg:py-16">
+    <div
+      ref={scrollContainerRef}
+      className="flex h-full flex-col items-center overflow-auto px-4 py-8 sm:px-6 md:py-12 lg:py-16"
+    >
       {/* Hero */}
       <motion.div
         initial="hidden"
@@ -405,6 +418,7 @@ export default function HomePage() {
       <HomeDiscoveryGallery
         categories={homeDiscoveryCategories}
         onCaseSelect={handleDiscoverySelect}
+        onFillPrompt={handleDiscoveryFillPrompt}
       />
 
       {/* Delete confirmation dialog */}

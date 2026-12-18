@@ -1,20 +1,39 @@
 "use client";
 
-import { type VideoResolution, getVideoCreditCost } from "@loomic/shared";
-import { Plus, Zap } from "lucide-react";
+import { getVideoCreditCost, type VideoResolution } from "@loomic/shared";
+import {
+  ArrowLeftRight,
+  Camera,
+  Layers,
+  Plus,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wand2,
+  X,
+  Zap,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { useGenerationErrorHandler } from "../../hooks/use-generation-error-handler";
 import {
-  type VideoGeneratorData,
+  CanvasAssetPickerPopover,
+  type PickedCanvasImage,
+} from "@/components/canvas/canvas-asset-picker-popover";
+import { ModelTierBadge } from "@/components/credits/model-tier-badge";
+import type { SubmitVideoInput } from "@/hooks/use-canvas-generation-jobs";
+import {
   resizeVideoGeneratorElement,
   updateVideoGeneratorElement,
-} from "../../lib/canvas-video-generator";
-import type { VideoModelInfo } from "../../lib/server-api";
-import { fetchVideoModels, generateVideoDirect } from "../../lib/server-api";
-import { ModelTierBadge } from "../credits/model-tier-badge";
-// No longer needs poster frame extraction -- videos use embeddable elements
+  type VideoGeneratorData,
+} from "@/lib/canvas-video-generator";
+import {
+  clampFloatingPanelPosition,
+  enhanceVideoPrompt,
+  VIDEO_CAMERA_PRESETS,
+} from "@/lib/creation-presets";
+import { fetchVideoModels, type VideoModelInfo } from "@/lib/server-api";
+import { cn } from "@/lib/utils";
 
 type VideoGeneratorPanelProps = {
   elementId: string;
@@ -23,7 +42,15 @@ type VideoGeneratorPanelProps = {
   excalidrawApi: any;
   accessToken: string;
   canvasScrollZoom: { scrollX: number; scrollY: number; zoom: number };
+  onSubmitVideo: (
+    input: SubmitVideoInput,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
+};
+
+type FrameAsset = {
+  previewUrl: string;
+  sourceUrl: string;
 };
 
 const ASPECT_RATIOS = ["16:9", "9:16"] as const;
@@ -46,6 +73,7 @@ export function VideoGeneratorPanel({
   excalidrawApi,
   accessToken,
   canvasScrollZoom,
+  onSubmitVideo,
   onClose,
 }: VideoGeneratorPanelProps) {
   const [prompt, setPrompt] = useState(data.prompt);
@@ -53,31 +81,56 @@ export function VideoGeneratorPanel({
   const [aspectRatio, setAspectRatio] = useState(data.aspectRatio);
   const [duration, setDuration] = useState(data.duration);
   const [resolution, setResolution] = useState(data.resolution);
-  const [loading, setLoading] = useState(data.status === "generating");
+  const [enableAudio, setEnableAudio] = useState(data.enableAudio ?? true);
+  const [cameraMotion, setCameraMotion] = useState<string | undefined>(
+    data.cameraMotion,
+  );
+  const [showCameraBar, setShowCameraBar] = useState(false);
+  const [submitting, setSubmitting] = useState(data.status === "generating");
   const [error, setError] = useState<string | null>(data.errorMessage ?? null);
   const [models, setModels] = useState<VideoModelInfo[]>([]);
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [showParamsPopover, setShowParamsPopover] = useState(false);
-  const [firstFrame, setFirstFrame] = useState<{
-    dataUrl: string;
-    file: File;
-  } | null>(null);
-  const [lastFrame, setLastFrame] = useState<{
-    dataUrl: string;
-    file: File;
-  } | null>(null);
+  const [pickingSlot, setPickingSlot] = useState<"first" | "last" | null>(null);
+  const [firstFrame, setFirstFrame] = useState<FrameAsset | null>(() =>
+    data.firstFrameUrl
+      ? { previewUrl: data.firstFrameUrl, sourceUrl: data.firstFrameUrl }
+      : null,
+  );
+  const [lastFrame, setLastFrame] = useState<FrameAsset | null>(() =>
+    data.lastFrameUrl
+      ? { previewUrl: data.lastFrameUrl, sourceUrl: data.lastFrameUrl }
+      : null,
+  );
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const firstFrameInputRef = useRef<HTMLInputElement>(null);
   const lastFrameInputRef = useRef<HTMLInputElement>(null);
-  const accessTokenRef = useRef(accessToken);
-  accessTokenRef.current = accessToken;
-  const { handleGenerationError } = useGenerationErrorHandler();
-  // AbortController for in-flight generation requests so we can cancel on unmount
-  const abortRef = useRef<AbortController | null>(null);
 
-  // Fetch available models with error logging
+  // Sync local state when switching between different video placeholders
+  useEffect(() => {
+    setPrompt(data.prompt);
+    setModel(data.model);
+    setAspectRatio(data.aspectRatio);
+    setDuration(data.duration);
+    setResolution(data.resolution);
+    setEnableAudio(data.enableAudio ?? true);
+    setCameraMotion(data.cameraMotion);
+    setSubmitting(data.status === "generating");
+    setError(data.errorMessage ?? null);
+    setFirstFrame(
+      data.firstFrameUrl
+        ? { previewUrl: data.firstFrameUrl, sourceUrl: data.firstFrameUrl }
+        : null,
+    );
+    setLastFrame(
+      data.lastFrameUrl
+        ? { previewUrl: data.lastFrameUrl, sourceUrl: data.lastFrameUrl }
+        : null,
+    );
+  }, [elementId]);
+
   useEffect(() => {
     let cancelled = false;
     fetchVideoModels(accessToken)
@@ -90,11 +143,10 @@ export function VideoGeneratorPanel({
           }
           const fallback = r.models[0];
           if (!fallback) return current;
-          const fallbackId = fallback.id;
           updateVideoGeneratorElement(excalidrawApi, elementId, {
-            model: fallbackId,
+            model: fallback.id,
           });
-          return fallbackId;
+          return fallback.id;
         });
       })
       .catch((err) => {
@@ -103,54 +155,61 @@ export function VideoGeneratorPanel({
     return () => {
       cancelled = true;
     };
-  }, [excalidrawApi, elementId]);
+  }, [accessToken, excalidrawApi, elementId]);
 
-  // Close dropdowns when clicking outside the panel
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         setShowModelDropdown(false);
         setShowParamsPopover(false);
+        setPickingSlot(null);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Cancel in-flight generation on unmount to prevent memory leaks
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
-
-  // Auto-resize textarea
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`;
+    ta.style.height = `${Math.min(ta.scrollHeight, 132)}px`;
   }, [prompt]);
 
-  // Calculate panel screen position from canvas coordinates
-  const { scrollX, scrollY, zoom } = canvasScrollZoom;
-  const screenX = (elementBounds.x + scrollX) * zoom;
-  const screenY = (elementBounds.y + elementBounds.height + scrollY) * zoom + 8;
+  const { left: screenX, top: screenY } = useMemo(
+    () =>
+      clampFloatingPanelPosition({
+        elementBounds,
+        canvasScrollZoom,
+        panelWidth: 540,
+        panelHeight: showCameraBar ? 310 : 250,
+        placement: "below",
+      }),
+    [elementBounds, canvasScrollZoom, showCameraBar],
+  );
 
   const currentModel = models.find((m) => m.id === model);
+  const supportsAudio = currentModel?.capabilities?.audio !== false;
   const durationOptions = currentModel?.limits?.allowedDurations ?? DURATIONS;
   const resolutionOptions = supportedResolutions(currentModel);
   const currentPriceRate = currentModel?.pricing?.rates.find(
     (rate) => rate.resolution === resolution,
   );
+
   const currentCreditCost = useMemo(() => {
     if (currentModel) {
       const rates = currentModel.resolutionRates;
       const resKey = String(resolution ?? "720p").toLowerCase();
       const unitRate =
-        (rates && typeof rates[resKey] === "number" ? rates[resKey] : undefined) ??
-        (rates && resKey === "1080p" && typeof rates["2k"] === "number" ? rates["2k"] : undefined) ??
-        (rates && typeof rates["720p"] === "number" ? rates["720p"] : undefined) ??
+        (rates && typeof rates[resKey] === "number"
+          ? rates[resKey]
+          : undefined) ??
+        (rates && resKey === "1080p" && typeof rates["2k"] === "number"
+          ? rates["2k"]
+          : undefined) ??
+        (rates && typeof rates["720p"] === "number"
+          ? rates["720p"]
+          : undefined) ??
         currentModel.creditCost;
       if (typeof unitRate === "number") {
         return currentModel.billingMode === "per_second"
@@ -221,229 +280,357 @@ export function VideoGeneratorPanel({
     [duration, excalidrawApi, elementId, models, resolution],
   );
 
-  const handleFrameUpload = useCallback(
-    (
-      _type: "first" | "last",
-      setter: React.Dispatch<
-        React.SetStateAction<{ dataUrl: string; file: File } | null>
-      >,
-    ) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          setter({ dataUrl: reader.result as string, file });
-        };
-        reader.readAsDataURL(file);
-        e.target.value = "";
-      };
+  const applyFrame = useCallback(
+    (slot: "first" | "last", frame: FrameAsset | null) => {
+      if (slot === "first") {
+        setFirstFrame(frame);
+        updateVideoGeneratorElement(excalidrawApi, elementId, {
+          firstFrameUrl: frame?.sourceUrl,
+        });
+      } else {
+        setLastFrame(frame);
+        updateVideoGeneratorElement(excalidrawApi, elementId, {
+          lastFrameUrl: frame?.sourceUrl,
+        });
+      }
     },
-    [],
+    [excalidrawApi, elementId],
+  );
+
+  const handleFileUpload = useCallback(
+    (slot: "first" | "last") => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const url = reader.result as string;
+        applyFrame(slot, { previewUrl: url, sourceUrl: url });
+      };
+      reader.readAsDataURL(file);
+      e.target.value = "";
+    },
+    [applyFrame],
+  );
+
+  const handleSwapFrames = useCallback(() => {
+    const prevFirst = firstFrame;
+    const prevLast = lastFrame;
+    setFirstFrame(prevLast);
+    setLastFrame(prevFirst);
+    updateVideoGeneratorElement(excalidrawApi, elementId, {
+      firstFrameUrl: prevLast?.sourceUrl,
+      lastFrameUrl: prevFirst?.sourceUrl,
+    });
+  }, [firstFrame, lastFrame, excalidrawApi, elementId]);
+
+  const handlePickCanvasFrame = useCallback(
+    (img: PickedCanvasImage) => {
+      if (!pickingSlot) return;
+      applyFrame(pickingSlot, {
+        previewUrl: img.previewUrl,
+        sourceUrl: img.sourceUrl,
+      });
+    },
+    [pickingSlot, applyFrame],
   );
 
   const handleGenerate = useCallback(async () => {
-    if (!prompt.trim() || loading) return;
+    if (!prompt.trim() || submitting) return;
 
-    // Cancel any previous in-flight request
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setLoading(true);
+    setSubmitting(true);
     setError(null);
-    updateVideoGeneratorElement(excalidrawApi, elementId, {
-      status: "generating",
-      prompt: prompt.trim(),
+
+    const segments = [prompt.trim()];
+    if (cameraMotion) {
+      const cam = VIDEO_CAMERA_PRESETS.find((c) => c.id === cameraMotion);
+      if (cam && !segments[0]!.includes(cam.label)) {
+        segments.push(cam.snippet);
+      }
+    }
+
+    const inputImages: string[] = [];
+    if (firstFrame) inputImages.push(firstFrame.sourceUrl);
+    if (lastFrame) inputImages.push(lastFrame.sourceUrl);
+
+    const res = await onSubmitVideo({
+      elementId,
+      prompt: segments.join("，"),
       model,
       aspectRatio,
       duration,
       resolution,
+      ...(inputImages.length ? { inputImages } : {}),
+      enableAudio: supportsAudio ? enableAudio : false,
+      ...(cameraMotion ? { cameraMotion } : {}),
     });
 
-    try {
-      const inputImages: string[] = [];
-      if (firstFrame) inputImages.push(firstFrame.dataUrl);
-      if (lastFrame) inputImages.push(lastFrame.dataUrl);
-
-      const result = await generateVideoDirect(
-        accessTokenRef.current,
-        prompt.trim(),
-        {
-          model,
-          duration,
-          resolution,
-          aspectRatio,
-          ...(inputImages.length ? { inputImages } : {}),
-        },
-      );
-
-      // Check if this generation was cancelled while awaiting
-      if (controller.signal.aborted) return;
-
-      // Create embeddable element for inline video playback on canvas.
-      // Dynamic import -- excalidraw is client-only.
-      const { convertToExcalidrawElements } = await import(
-        "@excalidraw/excalidraw"
-      );
-      if (controller.signal.aborted) return;
-
-      const newElements = convertToExcalidrawElements([
-        {
-          type: "embeddable",
-          link: result.url,
-          x: elementBounds.x,
-          y: elementBounds.y,
-          width: elementBounds.width,
-          height: elementBounds.height,
-          customData: {
-            isVideo: true,
-            mimeType: result.mimeType,
-            durationSeconds: result.durationSeconds,
-            title: prompt.trim().slice(0, 60),
-            prompt: prompt.trim(),
-          },
-        } as any,
-      ]);
-
-      // Replace generator placeholder with video embeddable element
-      const elements = excalidrawApi
-        .getSceneElements()
-        .map((el: any) =>
-          el.id === elementId ? { ...el, isDeleted: true } : el,
-        );
-      excalidrawApi.updateScene({
-        elements: [...elements, ...newElements],
-        captureUpdate: "IMMEDIATELY",
-      });
-
+    if (res.ok) {
       onClose();
-    } catch (err) {
-      // Ignore aborted requests (user cancelled or component unmounted)
-      if (controller.signal.aborted) return;
-
-      console.error("[video-gen] Generation error:", err);
-      const handled = handleGenerationError(err);
-      if (!handled) {
-        setError("视频生成失败，请重试或更换模型。");
-      }
-      setLoading(false);
-      updateVideoGeneratorElement(excalidrawApi, elementId, {
-        status: "error",
-        errorMessage: "生成失败",
-      });
+    } else {
+      if (res.error) setError(res.error);
+      setSubmitting(false);
     }
   }, [
     prompt,
-    loading,
+    submitting,
+    cameraMotion,
+    firstFrame,
+    lastFrame,
+    onSubmitVideo,
+    elementId,
     model,
     aspectRatio,
     duration,
     resolution,
-    firstFrame,
-    lastFrame,
-    excalidrawApi,
-    elementId,
-    elementBounds,
+    supportsAudio,
+    enableAudio,
     onClose,
-    handleGenerationError,
   ]);
 
   const resolutionLabel = currentPriceRate?.displayResolution ?? resolution;
-  const paramsLabel = `${aspectRatio} \u00B7 ${duration}s \u00B7 ${resolutionLabel}`;
+  const paramsLabel = `${aspectRatio} · ${duration}s · ${resolutionLabel}`;
 
   return createPortal(
     <div
       ref={panelRef}
       style={{ left: screenX, top: screenY }}
-      className="fixed z-[100] w-[520px] rounded-[24px] border border-border bg-card/95 shadow-card backdrop-blur-lg"
+      className="fixed z-[100] w-[min(94vw,540px)] rounded-2xl border border-border bg-card/95 p-3 shadow-float backdrop-blur-lg"
       onKeyDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
     >
-      {/* Frame upload area */}
-      <div className="flex gap-2 p-2 pb-0">
-        {/* First frame */}
+      {/* First & Last Frame Slots with Local Upload + Pick from Canvas */}
+      <div className="relative mb-2.5 flex items-center gap-2 border-b border-border/60 pb-2.5">
         <input
           ref={firstFrameInputRef}
           type="file"
           accept="image/png,image/jpeg,image/webp"
           className="hidden"
-          onChange={handleFrameUpload("first", setFirstFrame)}
+          onChange={handleFileUpload("first")}
         />
-        <button
-          type="button"
-          onClick={() => firstFrameInputRef.current?.click()}
-          className="flex h-[68px] w-[56px] flex-col items-center justify-center gap-1 rounded-2xl bg-muted/60 transition-colors hover:bg-muted"
-        >
-          {firstFrame ? (
-            <img
-              src={firstFrame.dataUrl}
-              alt="首帧"
-              className="h-full w-full rounded-2xl object-cover"
-            />
-          ) : (
-            <>
-              <Plus className="h-4 w-4 text-muted-foreground" />
-              <span className="text-[10px] text-muted-foreground">首帧</span>
-            </>
-          )}
-        </button>
-
-        {/* Last frame */}
         <input
           ref={lastFrameInputRef}
           type="file"
           accept="image/png,image/jpeg,image/webp"
           className="hidden"
-          onChange={handleFrameUpload("last", setLastFrame)}
+          onChange={handleFileUpload("last")}
         />
+
+        {/* First Frame Card */}
+        <div className="flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 p-1.5">
+          <div className="relative h-14 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
+            {firstFrame ? (
+              <>
+                <img
+                  src={firstFrame.previewUrl}
+                  alt="首帧"
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  aria-label="清除首帧"
+                  onClick={() => applyFrame("first", null)}
+                  className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black"
+                >
+                  <X className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => firstFrameInputRef.current?.click()}
+                className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="text-[10px]">首帧</span>
+              </button>
+            )}
+          </div>
+          <div className="flex flex-col gap-1 pr-1">
+            <span className="text-[10px] font-medium text-foreground">首帧</span>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={() => firstFrameInputRef.current?.click()}
+                className="rounded-md bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+              >
+                上传
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPickingSlot((prev) => (prev === "first" ? null : "first"))
+                }
+                className={cn(
+                  "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px]",
+                  pickingSlot === "first"
+                    ? "bg-foreground text-background"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Layers className="h-2.5 w-2.5" aria-hidden="true" />
+                画布
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Swap button */}
         <button
           type="button"
-          onClick={() => lastFrameInputRef.current?.click()}
-          className="flex h-[68px] w-[56px] flex-col items-center justify-center gap-1 rounded-2xl bg-muted/60 transition-colors hover:bg-muted"
+          onClick={handleSwapFrames}
+          disabled={!firstFrame && !lastFrame}
+          title="首尾帧互换"
+          aria-label="首尾帧互换"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-35"
         >
-          {lastFrame ? (
-            <img
-              src={lastFrame.dataUrl}
-              alt="尾帧"
-              className="h-full w-full rounded-2xl object-cover"
-            />
-          ) : (
-            <>
-              <Plus className="h-4 w-4 text-muted-foreground" />
-              <span className="text-[10px] text-muted-foreground">尾帧</span>
-            </>
-          )}
+          <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
+
+        {/* Last Frame Card */}
+        <div className="flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 p-1.5">
+          <div className="relative h-14 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
+            {lastFrame ? (
+              <>
+                <img
+                  src={lastFrame.previewUrl}
+                  alt="尾帧"
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  aria-label="清除尾帧"
+                  onClick={() => applyFrame("last", null)}
+                  className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black"
+                >
+                  <X className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => lastFrameInputRef.current?.click()}
+                className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="text-[10px]">尾帧</span>
+              </button>
+            )}
+          </div>
+          <div className="flex flex-col gap-1 pr-1">
+            <span className="text-[10px] font-medium text-foreground">尾帧</span>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={() => lastFrameInputRef.current?.click()}
+                className="rounded-md bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+              >
+                上传
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPickingSlot((prev) => (prev === "last" ? null : "last"))
+                }
+                className={cn(
+                  "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px]",
+                  pickingSlot === "last"
+                    ? "bg-foreground text-background"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Layers className="h-2.5 w-2.5" aria-hidden="true" />
+                画布
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Canvas Image Picker for First / Last frame */}
+        {pickingSlot && (
+          <CanvasAssetPickerPopover
+            excalidrawApi={excalidrawApi}
+            title={
+              pickingSlot === "first"
+                ? "选取画布图片作为首帧"
+                : "选取画布图片作为尾帧"
+            }
+            onPick={handlePickCanvasFrame}
+            onClose={() => setPickingSlot(null)}
+          />
+        )}
       </div>
 
       {/* Prompt textarea */}
-      <div className="px-4 py-3">
+      <div className="relative">
         <textarea
           ref={textareaRef}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void handleGenerate();
             }
           }}
-          placeholder="今天我们要创作什么"
-          disabled={loading}
+          placeholder="描述镜头运动、主体动作、光影与氛围（后台队列执行，切换画布不会中断）"
+          disabled={submitting}
           style={{ scrollbarWidth: "none" }}
-          className="min-h-[44px] max-h-[140px] w-full resize-none border-none bg-transparent text-[14px] leading-[22px] text-foreground placeholder:text-muted-foreground focus:outline-none [&::-webkit-scrollbar]:hidden"
+          className="min-h-[54px] max-h-[132px] w-full resize-none border-none bg-transparent pr-16 text-[14px] leading-[22px] text-foreground placeholder:text-muted-foreground focus:outline-none [&::-webkit-scrollbar]:hidden"
         />
+
+        <button
+          type="button"
+          disabled={!prompt.trim() || submitting}
+          onClick={() =>
+            setPrompt((prev) => enhanceVideoPrompt(prev, cameraMotion))
+          }
+          title="一键润色镜头提示词"
+          className="absolute right-0 top-0 inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+        >
+          <Wand2 className="h-3 w-3" aria-hidden="true" />
+          润色
+        </button>
       </div>
 
+      {/* Collapsible Camera Motion Presets */}
+      {showCameraBar && (
+        <div className="mb-2 mt-1 flex flex-wrap gap-1.5 rounded-xl border border-border/70 bg-muted/30 p-2">
+          {VIDEO_CAMERA_PRESETS.map((cam) => {
+            const active = cameraMotion === cam.id;
+            return (
+              <button
+                key={cam.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  const next = active ? undefined : cam.id;
+                  setCameraMotion(next);
+                  updateVideoGeneratorElement(excalidrawApi, elementId, {
+                    cameraMotion: next,
+                  });
+                }}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  active
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {cam.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {error && (
-        <div className="mx-4 mb-2 rounded-lg bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+        <div className="mb-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
           {error}
         </div>
       )}
 
       {currentPriceRate && (
-        <div className="mx-4 mb-2 text-[10px] tabular-nums text-muted-foreground">
+        <div className="mb-2 text-[10px] tabular-nums text-muted-foreground">
           {currentPriceRate.displayResolution} ·{" "}
           {currentPriceRate.providerPointsPerSecond}
           {" H3积分/秒 · 约 ¥"}
@@ -453,129 +640,172 @@ export function VideoGeneratorPanel({
       )}
 
       {/* Bottom toolbar */}
-      <div className="flex items-center justify-between px-2 pb-2">
-        {/* Left: params button */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setShowParamsPopover((v) => !v)}
-            className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted"
-          >
-            <span className="text-foreground">{paramsLabel}</span>
-            <svg
-              className="h-3 w-3 text-muted-foreground"
-              viewBox="0 0 12 24"
-              fill="currentColor"
-            >
-              <path d="M8.546 10.33a.4.4 0 0 1 .566 0l.424.424a.4.4 0 0 1 0 .566l-3.041 3.041a.7.7 0 0 1-.99 0l-3.04-3.04a.4.4 0 0 1 0-.567l.423-.424a.4.4 0 0 1 .567 0L6 12.876z" />
-            </svg>
-          </button>
-          {showParamsPopover && (
-            <div className="absolute bottom-full left-0 z-50 mb-1 w-[220px] rounded-xl border-[0.5px] border-border bg-card p-3 shadow-card">
-              {/* Aspect ratio row */}
-              <div className="mb-3">
-                <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Aspect Ratio
-                </div>
-                <div className="flex gap-1">
-                  {ASPECT_RATIOS.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => handleAspectRatioChange(r)}
-                      className={`rounded-lg px-3 py-1 text-xs transition-colors ${
-                        r === aspectRatio
-                          ? "bg-muted text-foreground"
-                          : "text-muted-foreground hover:bg-muted/60"
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {/* Duration row */}
-              <div>
-                <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Duration
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {durationOptions.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => handleDurationChange(d)}
-                      className={`rounded-lg px-3 py-1 text-xs transition-colors ${
-                        d === duration
-                          ? "bg-muted text-foreground"
-                          : "text-muted-foreground hover:bg-muted/60"
-                      }`}
-                    >
-                      {d}s
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {/* Resolution row */}
-              <div className="mt-3">
-                <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Resolution
-                </div>
-                <div className="flex gap-1">
-                  {resolutionOptions.map((value) => {
-                    const providerLabel = currentModel?.pricing?.rates.find(
-                      (rate) => rate.resolution === value,
-                    )?.displayResolution;
-                    return (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => handleResolutionChange(value)}
-                        className={`rounded-lg px-3 py-1 text-xs transition-colors ${
-                          value === resolution
-                            ? "bg-muted text-foreground"
-                            : "text-muted-foreground hover:bg-muted/60"
-                        }`}
-                      >
-                        {providerLabel ?? value}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Right: model selector + generate */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2">
+        {/* Left: Params + Camera presets + Native Audio toggle */}
         <div className="flex items-center gap-1">
-          {/* Model selector */}
           <div className="relative">
             <button
               type="button"
-              onClick={() => setShowModelDropdown((v) => !v)}
-              className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted"
+              onClick={() => {
+                setShowParamsPopover((v) => !v);
+                setShowModelDropdown(false);
+              }}
+              className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <span>{paramsLabel}</span>
+            </button>
+            {showParamsPopover && (
+              <div className="absolute bottom-full left-0 z-50 mb-2 w-[232px] rounded-xl border border-border bg-card p-3 shadow-float">
+                <div className="mb-3">
+                  <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    画面比例
+                  </div>
+                  <div className="flex gap-1">
+                    {ASPECT_RATIOS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => handleAspectRatioChange(r)}
+                        className={cn(
+                          "rounded-lg px-3 py-1 text-xs transition-colors",
+                          r === aspectRatio
+                            ? "bg-foreground text-background"
+                            : "text-muted-foreground hover:bg-muted/60",
+                        )}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="mb-3">
+                  <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    视频时长
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {durationOptions.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleDurationChange(d)}
+                        className={cn(
+                          "rounded-lg px-2.5 py-1 text-xs tabular-nums transition-colors",
+                          d === duration
+                            ? "bg-foreground text-background"
+                            : "text-muted-foreground hover:bg-muted/60",
+                        )}
+                      >
+                        {d}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    清晰度
+                  </div>
+                  <div className="flex gap-1">
+                    {resolutionOptions.map((value) => {
+                      const providerLabel = currentModel?.pricing?.rates.find(
+                        (rate) => rate.resolution === value,
+                      )?.displayResolution;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => handleResolutionChange(value)}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-xs transition-colors",
+                            value === resolution
+                              ? "bg-foreground text-background"
+                              : "text-muted-foreground hover:bg-muted/60",
+                          )}
+                        >
+                          {providerLabel ?? value}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Camera Motion toggle */}
+          <button
+            type="button"
+            onClick={() => setShowCameraBar((v) => !v)}
+            aria-pressed={showCameraBar || Boolean(cameraMotion)}
+            className={cn(
+              "inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors",
+              showCameraBar || cameraMotion
+                ? "bg-muted font-medium text-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+            title="运镜预设"
+          >
+            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {cameraMotion
+                ? VIDEO_CAMERA_PRESETS.find((c) => c.id === cameraMotion)?.label
+                : "运镜"}
+            </span>
+          </button>
+
+          {/* Native Audio toggle */}
+          {supportsAudio && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !enableAudio;
+                setEnableAudio(next);
+                updateVideoGeneratorElement(excalidrawApi, elementId, {
+                  enableAudio: next,
+                });
+              }}
+              aria-pressed={enableAudio}
+              title={enableAudio ? "已开启原生同步音频" : "静音视频"}
+              className={cn(
+                "inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors",
+                enableAudio
+                  ? "bg-muted font-medium text-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              {enableAudio ? (
+                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{enableAudio ? "有声" : "静音"}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Right: Model selector + Generate */}
+        <div className="flex items-center gap-1">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setShowModelDropdown((v) => !v);
+                setShowParamsPopover(false);
+              }}
+              className="flex h-8 max-w-[140px] items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted"
             >
               {currentModel?.iconUrl && (
                 <img
                   src={currentModel.iconUrl}
                   alt=""
-                  className="h-3.5 w-3.5 rounded-full"
+                  className="h-3.5 w-3.5 shrink-0 rounded-full"
                 />
               )}
-              <span className="text-foreground">
+              <span className="truncate font-medium text-foreground">
                 {currentModel?.displayName ?? model.split("/").pop()}
               </span>
-              <svg
-                className="h-3 w-3 text-muted-foreground"
-                viewBox="0 0 12 24"
-                fill="currentColor"
-              >
-                <path d="M8.546 10.33a.4.4 0 0 1 .566 0l.424.424a.4.4 0 0 1 0 .566l-3.041 3.041a.7.7 0 0 1-.99 0l-3.04-3.04a.4.4 0 0 1 0-.567l.423-.424a.4.4 0 0 1 .567 0L6 12.876z" />
-              </svg>
             </button>
             {showModelDropdown && (
-              <div className="absolute bottom-full right-0 z-50 mb-1 max-h-[280px] w-[260px] overflow-y-auto rounded-xl border-[0.5px] border-border bg-card py-1 shadow-card">
+              <div className="absolute bottom-full right-0 z-50 mb-2 max-h-[260px] w-[264px] overflow-y-auto rounded-xl border border-border bg-card py-1 shadow-float">
                 {models.map((m) => (
                   <button
                     key={m.id}
@@ -583,17 +813,22 @@ export function VideoGeneratorPanel({
                     aria-disabled={m.accessible === false}
                     onClick={() => {
                       if (m.accessible === false) {
-                        setError(`「${m.displayName}」需要 ${(m.minTier ?? "PRO").toUpperCase()} 及以上会员才能使用，请前往定价页升级。`);
+                        setError(
+                          `「${m.displayName}」需要 ${(m.minTier ?? "PRO").toUpperCase()} 及以上会员才能使用，请前往定价页升级。`,
+                        );
                         setShowModelDropdown(false);
                         return;
                       }
                       handleModelChange(m.id);
                     }}
-                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors ${
+                    className={cn(
+                      "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors",
                       m.accessible === false
                         ? "cursor-not-allowed opacity-55 hover:bg-muted/50"
-                        : `hover:bg-muted ${m.id === model ? "bg-muted" : ""}`
-                    }`}
+                        : m.id === model
+                          ? "bg-muted"
+                          : "hover:bg-muted",
+                    )}
                   >
                     {m.iconUrl && (
                       <img
@@ -611,23 +846,10 @@ export function VideoGeneratorPanel({
                     </span>
                     {typeof m.creditCost === "number" && (
                       <span className="inline-flex items-center gap-0.5 text-[10px] tabular-nums text-muted-foreground">
-                        <Zap className="h-2.5 w-2.5" />
+                        <Zap className="h-2.5 w-2.5" aria-hidden="true" />
                         {m.creditCost}
                         {m.billingMode === "per_second" ? "/秒" : "/次"}
                       </span>
-                    )}
-                    {m.id === model && (
-                      <svg
-                        className="h-3 w-3 text-foreground"
-                        viewBox="0 0 14 14"
-                        fill="currentColor"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          d="M12.08 3.087a.583.583 0 0 1 0 .825L5.661 10.33a.583.583 0 0 1-.824 0L1.92 7.412a.583.583 0 0 1 .825-.825L5.25 9.092l6.004-6.005a.583.583 0 0 1 .825 0"
-                          clipRule="evenodd"
-                        />
-                      </svg>
                     )}
                   </button>
                 ))}
@@ -635,28 +857,21 @@ export function VideoGeneratorPanel({
             )}
           </div>
 
-          {/* Generate button */}
           <button
             type="button"
             onClick={() => void handleGenerate()}
-            disabled={!prompt.trim() || loading}
-            className="flex h-8 items-center justify-center gap-1 rounded-full bg-primary px-3 text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+            disabled={!prompt.trim() || submitting}
+            className="flex h-8 items-center justify-center gap-1 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
           >
-            {loading ? (
-              <div className="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-primary-foreground/30 border-t-primary-foreground dark:border-primary-foreground/30 dark:border-t-primary-foreground" />
+            {submitting ? (
+              <div className="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-primary-foreground/30 border-t-primary-foreground" />
             ) : (
               <>
-                <svg
-                  className="h-3.5 w-[9.3px] shrink-0"
-                  viewBox="0 0 8 10"
-                  fill="currentColor"
-                >
-                  <path d="M6.9 4.36H5.385V.76c0-.84-.447-1.01-.991-.38L4 .835.677 4.685c-.457.525-.265.955.422.955h1.517v3.6c0 .84.446 1.01.991.38L4 9.165l3.323-3.85c.456-.525.265-.955-.422-.955" />
-                </svg>
-                {typeof currentCreditCost === "number" && (
-                  <span className="text-xs tabular-nums">
-                    {currentCreditCost}
-                  </span>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {typeof currentCreditCost === "number" ? (
+                  <span className="tabular-nums">{currentCreditCost}</span>
+                ) : (
+                  <span>生成</span>
                 )}
               </>
             )}

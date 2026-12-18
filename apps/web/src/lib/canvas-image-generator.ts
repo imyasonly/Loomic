@@ -18,8 +18,11 @@ export type ImageGeneratorData = {
   model: string;
   aspectRatio: string;
   quality: string;
-  inputImages?: string[];
-  errorMessage?: string;
+  inputImages?: string[] | undefined;
+  stylePreset?: string | undefined;
+  batchCount?: 1 | 2 | 4 | undefined;
+  jobId?: string | undefined;
+  errorMessage?: string | undefined;
 };
 
 function generateId(): string {
@@ -73,27 +76,42 @@ export function createImageGeneratorElement(
     aspectRatio?: string;
     model?: string;
     quality?: string;
+    prompt?: string;
+    inputImages?: string[];
+    stylePreset?: string;
+    batchCount?: 1 | 2 | 4;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
   },
 ): string {
   const aspectRatio = options?.aspectRatio ?? "1:1";
-  const { width, height } = getDisplayDimensions(aspectRatio);
+  const displayDims = getDisplayDimensions(aspectRatio);
+  const width = options?.width ?? displayDims.width;
+  const height = options?.height ?? displayDims.height;
   const center = getViewportCenter(api.getAppState());
+  const x = options?.x ?? center.x - width / 2;
+  const y = options?.y ?? center.y - height / 2;
 
   const customData: ImageGeneratorData = {
     type: "image-generator",
     status: "idle",
-    prompt: "",
+    prompt: options?.prompt ?? "",
     model: options?.model ?? "google/nano-banana-2",
     aspectRatio,
     quality: options?.quality ?? "hd",
+    ...(options?.inputImages?.length ? { inputImages: options.inputImages } : {}),
+    ...(options?.stylePreset ? { stylePreset: options.stylePreset } : {}),
+    ...(options?.batchCount ? { batchCount: options.batchCount } : {}),
   };
 
   const id = generateId();
   const element: Record<string, unknown> = {
     type: "rectangle",
     id,
-    x: center.x - width / 2,
-    y: center.y - height / 2,
+    x,
+    y,
     width,
     height,
     angle: 0,

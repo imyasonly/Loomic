@@ -25,6 +25,7 @@ export const imageGenerationPayloadSchema = z.object({
   model: z.string().optional(),
   aspect_ratio: z.string().optional(),
   quality: z.enum(["standard", "hd", "ultra"]).optional(),
+  input_images: z.array(z.string()).max(14).optional(),
 });
 export type ImageGenerationPayload = z.infer<typeof imageGenerationPayloadSchema>;
 
@@ -95,6 +96,7 @@ export const createImageJobRequestSchema = z.object({
   model: z.string().optional(),
   aspect_ratio: z.string().optional(),
   quality: z.enum(["standard", "hd", "ultra"]).optional(),
+  input_images: z.array(z.string()).max(14).optional(),
 });
 export type CreateImageJobRequest = z.infer<typeof createImageJobRequestSchema>;
 
