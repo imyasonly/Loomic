@@ -56,7 +56,10 @@ export async function registerGenerateRoutes(
     viewerService: ViewerService;
   },
 ) {
-  app.post("/api/agent/generate-image", async (request, reply) => {
+  app.post(
+    "/api/agent/generate-image",
+    { bodyLimit: 30 * 1024 * 1024 }, // 30 MB — align with nginx client_max_body_size for base64 inputImages
+    async (request, reply) => {
     const user = await options.auth.authenticate(request);
     if (!user) {
       return reply.code(401).send(
@@ -230,7 +233,10 @@ export async function registerGenerateRoutes(
   });
 
   // ── POST /api/agent/generate-video ──────────────────────────
-  app.post("/api/agent/generate-video", async (request, reply) => {
+  app.post(
+    "/api/agent/generate-video",
+    { bodyLimit: 30 * 1024 * 1024 }, // 30 MB — align with nginx client_max_body_size for base64 inputImages
+    async (request, reply) => {
     const user = await options.auth.authenticate(request);
     if (!user) {
       return reply.code(401).send(
