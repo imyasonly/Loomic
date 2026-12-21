@@ -304,6 +304,17 @@ export async function registerGenerateRoutes(
         );
       }
 
+      // Normalize inputImages: filter valid URLs and persist inline base64 data URIs
+      // to public storage so upstream video gateways (e.g. Seedance / Grok) receive
+      // publicly reachable HTTPS URLs instead of multi-MB base64 payloads.
+      const resolvedInputImages = await resolveVideoInputImages(
+        payload.inputImages,
+        user,
+        workspaceId,
+        options.uploadService,
+        payload.projectId,
+      );
+
       // ── Create job ──
       const job = await options.jobService.createJob(user, {
         workspaceId,
@@ -318,8 +329,8 @@ export async function registerGenerateRoutes(
           ...(payload.aspectRatio
             ? { aspect_ratio: payload.aspectRatio }
             : {}),
-          ...(payload.inputImages?.length
-            ? { input_images: payload.inputImages }
+          ...(resolvedInputImages.length
+            ? { input_images: resolvedInputImages }
             : {}),
           ...(payload.enableAudio != null
             ? { enable_audio: payload.enableAudio }
@@ -515,4 +526,54 @@ async function downloadAndUpload(
   });
 
   return { signedUrl: result.url, assetId: result.asset.id };
+}
+
+async function resolveVideoInputImages(
+  inputImages: string[] | undefined,
+  user: AuthenticatedUser,
+  workspaceId: string,
+  uploadService: UploadService,
+  projectId?: string,
+): Promise<string[]> {
+  if (!inputImages?.length) return [];
+
+  const valid = inputImages.filter(
+    (img) =>
+      img.startsWith("http://") ||
+      img.startsWith("https://") ||
+      img.startsWith("data:"),
+  );
+  if (!valid.length) return [];
+
+  const timestamp = Date.now();
+  return Promise.all(
+    valid.map(async (img, idx) => {
+      if (!img.startsWith("data:")) return img;
+      const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/.exec(img);
+      if (!match) return img;
+
+      const mimeType = match[1]!;
+      const buffer = Buffer.from(match[2]!.replace(/\s+/g, ""), "base64");
+      if (buffer.length === 0) return img;
+
+      const ext =
+        mimeType.includes("jpeg") || mimeType.includes("jpg")
+          ? "jpg"
+          : mimeType.includes("webp")
+            ? "webp"
+            : mimeType.includes("gif")
+              ? "gif"
+              : "png";
+
+      const uploaded = await uploadService.uploadFile(user, {
+        bucket: "project-assets",
+        fileName: `video-ref-${timestamp}-${idx}.${ext}`,
+        fileBuffer: buffer,
+        mimeType,
+        workspaceId,
+        ...(projectId ? { projectId } : {}),
+      });
+      return uploaded.url;
+    }),
+  );
 }

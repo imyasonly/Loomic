@@ -58,6 +58,50 @@ registerExecutor("video_generation", async (jobId, _rawPayload, ctx: ExecutorCon
   }, 120_000);
 
   try {
+    // Fallback conversion: ensure any inline base64 data URI in input_images
+    // (e.g. from agent tools or legacy queued jobs) is uploaded to public storage
+    // so upstream video APIs always receive reachable HTTP(S) URLs.
+    let resolvedInputImages = payload.input_images;
+    if (resolvedInputImages?.some((img) => img.startsWith("data:"))) {
+      const refTimestamp = Date.now();
+      resolvedInputImages = await Promise.all(
+        resolvedInputImages.map(async (img, idx) => {
+          if (!img.startsWith("data:")) return img;
+          const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/.exec(img);
+          if (!match) return img;
+
+          const mimeType = match[1]!;
+          const imgBuf = Buffer.from(match[2]!.replace(/\s+/g, ""), "base64");
+          if (imgBuf.length === 0) return img;
+
+          const imgExt =
+            mimeType.includes("jpeg") || mimeType.includes("jpg")
+              ? "jpg"
+              : mimeType.includes("webp")
+                ? "webp"
+                : mimeType.includes("gif")
+                  ? "gif"
+                  : "png";
+
+          const refPath = `${workspaceId}/video-inputs/${refTimestamp}-${jobId.slice(0, 8)}-${idx}.${imgExt}`;
+          const { error: refUploadErr } = await admin.storage
+            .from("project-assets")
+            .upload(refPath, imgBuf, {
+              contentType: mimeType,
+              upsert: false,
+            });
+          if (refUploadErr) {
+            throw new Error(`Failed to upload video reference image: ${refUploadErr.message}`);
+          }
+          const { data: refUrlData } = admin.storage
+            .from("project-assets")
+            .getPublicUrl(refPath);
+          return refUrlData.publicUrl;
+        }),
+      );
+      lap("input_images_uploaded");
+    }
+
     lap("replicate_call_start");
     const generated = await generateVideo(providerName, {
       prompt: payload.prompt,
@@ -65,7 +109,7 @@ registerExecutor("video_generation", async (jobId, _rawPayload, ctx: ExecutorCon
       ...(payload.duration != null ? { duration: payload.duration } : {}),
       ...(payload.resolution ? { resolution: payload.resolution as "480p" | "720p" | "1080p" } : {}),
       ...(payload.aspect_ratio ? { aspectRatio: payload.aspect_ratio } : {}),
-      ...(payload.input_images?.length ? { inputImages: payload.input_images } : {}),
+      ...(resolvedInputImages?.length ? { inputImages: resolvedInputImages } : {}),
       ...(payload.input_video ? { inputVideo: payload.input_video } : {}),
       ...(payload.enable_audio != null ? { enableAudio: payload.enable_audio } : {}),
     });

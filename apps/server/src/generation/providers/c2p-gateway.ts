@@ -200,6 +200,7 @@ export class C2PVideoProvider {
         duration,
         resolution,
         ratio: aspectRatio,
+        ...(params.enableAudio != null ? { generate_audio: params.enableAudio } : {}),
       };
     }
 
@@ -216,9 +217,13 @@ export class C2PVideoProvider {
 
     if (!createRes.ok) {
       const errText = (await createRes.text().catch(() => "")).slice(0, 400);
+      const errCode =
+        createRes.status === 400 || createRes.status === 422
+          ? "invalid_input"
+          : "api_error";
       throw new GenerationError(
         this.mode,
-        "api_error",
+        errCode,
         `Gateway video create error (HTTP ${createRes.status}): ${errText}`,
       );
     }
