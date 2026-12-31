@@ -457,7 +457,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           const { data: ws } = await client
             .from("workspaces")
             .select("id")
+            .eq("owner_user_id", userId)
             .eq("type", "personal")
+            .order("created_at", { ascending: true })
             .limit(1)
             .single();
           if (!ws?.id) throw new Error("No personal workspace found");
@@ -670,7 +672,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           const { data: ws } = await client
             .from("workspaces")
             .select("id")
+            .eq("owner_user_id", userId)
             .eq("type", "personal")
+            .order("created_at", { ascending: true })
             .limit(1)
             .single();
           if (!ws?.id) throw new Error("No personal workspace found");
@@ -949,10 +953,15 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             const slug = prompt.slice(0, 40).replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "");
             const fileName = `gen-${slug}-${Date.now()}.${ext}`;
 
-            const { data: ws } = await client
+            const baseWsQuery = client
               .from("workspaces")
               .select("id")
-              .eq("type", "personal")
+              .eq("type", "personal");
+            const wsQuery = run.userId
+              ? baseWsQuery.eq("owner_user_id", run.userId)
+              : baseWsQuery;
+            const { data: ws } = await wsQuery
+              .order("created_at", { ascending: true })
               .limit(1)
               .single();
             const workspaceId = ws?.id ?? "default";
