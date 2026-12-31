@@ -46,6 +46,17 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
       .catch(() => {});
   }, []);
 
+  // Clear stale local selection if the model is no longer enabled in admin catalog
+  useEffect(() => {
+    if (
+      models.length > 0 &&
+      model &&
+      !models.some((m) => m.id === model)
+    ) {
+      setModel(null);
+    }
+  }, [models, model, setModel]);
+
   // Close on outside click
   useEffect(() => {
     if (!open) return;

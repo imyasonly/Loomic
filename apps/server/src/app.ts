@@ -46,7 +46,7 @@ import {
   createUploadService,
   type UploadService,
 } from "./features/uploads/upload-service.js";
-import { type ServerEnv, loadServerEnv, resolveDefaultAgentModel } from "./config/env.js";
+import { type ServerEnv, loadServerEnv } from "./config/env.js";
 import {
   createCreditService,
   type CreditService,
@@ -186,11 +186,21 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     createAgentRunMetadataService({ getAdminClient });
   const agentPersistenceService =
     options.agentPersistenceService ?? createAgentPersistenceService(env);
+  const dynamicModelsService = createDynamicModelsService({
+    getAdminClient,
+    env,
+  });
+  const hasDb = Boolean(env.mysqlHost && env.mysqlUser && env.mysqlDatabase);
+  // Best-effort initial sync of DB-managed provider credentials
+  if (hasDb) {
+    void dynamicModelsService.syncRuntimeProviders();
+  }
   const settingsService =
     options.settingsService ??
       createSettingsService({
         createUserClient,
-        defaultModel: resolveDefaultAgentModel(env),
+        defaultModel: env.agentModel,
+        dynamicModelsService,
       });
   const uploadService =
     options.uploadService ?? createUploadService({ createUserClient });
@@ -293,15 +303,6 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     getAdminClient,
     bootstrapAdminEmails: env.bootstrapAdminEmails,
   });
-  const dynamicModelsService = createDynamicModelsService({
-    getAdminClient,
-    env,
-  });
-  const hasDb = Boolean(env.mysqlHost && env.mysqlUser && env.mysqlDatabase);
-  // Best-effort initial sync of DB-managed provider credentials
-  if (hasDb) {
-    void dynamicModelsService.syncRuntimeProviders();
-  }
 
   const jwtSecret =
     env.jwtSecret ?? env.supabaseJwtSecret ?? "riffwave-dev-jwt-secret-change-me";

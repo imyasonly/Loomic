@@ -1,8 +1,14 @@
-import type { WorkspaceSettings } from "@loomic/shared";
+import type { ModelCatalogItem, WorkspaceSettings } from "@loomic/shared";
 
 import type { AuthenticatedUser, UserSupabaseClient } from "../../supabase/user.js";
 
 const FALLBACK_MODEL = "gpt-5.4-mini";
+
+export function pickDefaultCatalogModel(
+  enabledLlm: readonly Pick<ModelCatalogItem, "id" | "isFeatured">[],
+): string | undefined {
+  return (enabledLlm.find((m) => m.isFeatured) ?? enabledLlm[0])?.id;
+}
 
 export class SettingsServiceError extends Error {
   readonly statusCode: number;
@@ -41,6 +47,10 @@ export function createSettingsService(options: {
   createUserClient: (accessToken: string) => UserSupabaseClient;
   /** Override the fallback model when no workspace setting exists. */
   defaultModel?: string;
+  /** Dynamic model catalog used to validate and fall back to admin-enabled LLMs. */
+  dynamicModelsService?: {
+    getEnabledCatalog(capability?: "llm" | "image" | "video"): Promise<ModelCatalogItem[]>;
+  };
 }): SettingsService {
   const defaultModel = options.defaultModel ?? FALLBACK_MODEL;
 
@@ -61,8 +71,25 @@ export function createSettingsService(options: {
         );
       }
 
+      const savedModel = data?.default_model?.trim() || undefined;
+
+      if (options.dynamicModelsService) {
+        const enabledLlm = await options.dynamicModelsService
+          .getEnabledCatalog("llm")
+          .catch(() => [] as ModelCatalogItem[]);
+        if (enabledLlm.length > 0) {
+          if (savedModel && enabledLlm.some((m) => m.id === savedModel)) {
+            return { defaultModel: savedModel };
+          }
+          const catalogFallback = pickDefaultCatalogModel(enabledLlm);
+          if (catalogFallback) {
+            return { defaultModel: catalogFallback };
+          }
+        }
+      }
+
       return {
-        defaultModel: data?.default_model ?? defaultModel,
+        defaultModel: savedModel ?? defaultModel,
       };
     },
 

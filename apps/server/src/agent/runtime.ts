@@ -913,14 +913,30 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       try {
         // Ensure dynamic model catalog cache is warm before constructing agent tools & LLM
         const dynModelsSvc = getActiveDynamicModelsService();
+        let enabledLlm: Awaited<ReturnType<NonNullable<typeof dynModelsSvc>["getEnabledCatalog"]>> = [];
         if (dynModelsSvc) {
           await dynModelsSvc.getEnabledCatalog().catch(() => {});
+          enabledLlm = await dynModelsSvc.getEnabledCatalog("llm").catch(() => []);
         }
 
         let resolvedModel: BaseLanguageModel | string | undefined;
-        const rawOverride = run.modelOverride?.trim();
-        if (rawOverride && dynModelsSvc) {
-          const llmRoute = await dynModelsSvc.resolveModelRoute(rawOverride);
+        let effectiveModelId = run.modelOverride?.trim() || undefined;
+        if (enabledLlm.length > 0) {
+          const isEnabled = effectiveModelId
+            ? enabledLlm.some((m) => m.id === effectiveModelId)
+            : false;
+          if (!isEnabled) {
+            const fallback = enabledLlm.find((m) => m.isFeatured) ?? enabledLlm[0]!;
+            if (effectiveModelId) {
+              console.warn(
+                `[runtime] Model "${effectiveModelId}" is not enabled in catalog; falling back to "${fallback.id}"`,
+              );
+            }
+            effectiveModelId = fallback.id;
+          }
+        }
+        if (effectiveModelId && dynModelsSvc) {
+          const llmRoute = await dynModelsSvc.resolveModelRoute(effectiveModelId);
           if (llmRoute && (llmRoute.apiKey || llmRoute.baseUrl || llmRoute.upstreamModel)) {
             console.log(
               `[runtime] Dynamic LLM route -> model=${llmRoute.upstreamModel ?? llmRoute.modelId} baseUrl=${llmRoute.baseUrl ?? "official"}`,
@@ -929,10 +945,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           }
         }
         if (!resolvedModel) {
-          resolvedModel = rawOverride
-            ? (rawOverride.includes(":")
-              ? rawOverride
-              : createDefaultModelSpecifier({ agentModel: rawOverride }))
+          resolvedModel = effectiveModelId
+            ? (effectiveModelId.includes(":")
+              ? effectiveModelId
+              : createDefaultModelSpecifier({ agentModel: effectiveModelId }))
             : options.model;
         }
 
